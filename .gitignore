@@ -1,0 +1,22 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Media never goes into the public repo (own videos, music, purchased packs)
+public/testmedia/
+probe-output/
+packs/
+media/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+
+*.log
