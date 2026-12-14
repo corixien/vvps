@@ -1,37 +1,107 @@
 import { describe, expect, it } from "vitest";
-import { coverScale } from "./compositor";
+import type { Clip, Media, Project } from "../types";
+import { fitSize } from "./compositor";
+import { layersAt, soundsAt, timecode } from "./timeline";
 import { byId, TRANSITIONS } from "./transitions";
 
-describe("coverScale", () => {
-  it("keeps a matching aspect ratio untouched", () => {
-    expect(coverScale(1920, 1080, 960, 540)).toEqual([1, 1]);
+const media: Media = {
+  id: "v",
+  name: "v.mp4",
+  path: "v.mp4",
+  kind: "video",
+  duration: 10,
+  width: 1920,
+  height: 1080,
+  hasAudio: true,
+  preview: "p.mp4",
+  full: "v.mp4",
+  error: null,
+};
+
+const clip = (id: string, start: number, extra: Partial<Clip> = {}): Clip => ({
+  id,
+  media: "v",
+  start,
+  duration: 30,
+  offset: 0,
+  speed: 1,
+  volume: 1,
+  opacity: 1,
+  scale: 1,
+  x: 0,
+  y: 0,
+  rotation: 0,
+  brightness: 0,
+  contrast: 1,
+  saturation: 1,
+  fit: "cover",
+  fadeIn: 0,
+  fadeOut: 0,
+  transition: null,
+  ...extra,
+});
+
+const project = (v1: Clip[], v2: Clip[] = []): Project => ({
+  name: "t",
+  width: 1920,
+  height: 1080,
+  fps: 30,
+  markers: [],
+  media: [media],
+  tracks: [
+    { id: "V2", kind: "video", muted: false, hidden: false, clips: v2 },
+    { id: "V1", kind: "video", muted: false, hidden: false, clips: v1 },
+  ],
+});
+
+describe("fitSize", () => {
+  it("covers or contains a wide source in a tall frame", () => {
+    expect(fitSize("cover", 1920, 1080, 1080, 1920)[1]).toBe(1920);
+    expect(fitSize("contain", 1920, 1080, 1080, 1920)).toEqual([1080, 607.5]);
+  });
+});
+
+describe("layersAt", () => {
+  it("stacks the lower track first", () => {
+    const layers = layersAt(project([clip("a", 0)], [clip("b", 0)]), 5);
+    expect(layers.map((l) => l.kind === "clip" && l.view.clip.id)).toEqual(["a", "b"]);
   });
 
-  it("crops the sides of a wide source in a tall frame", () => {
-    const [x, y] = coverScale(1920, 1080, 1080, 1920);
-    expect(x).toBeCloseTo(0.3164, 3);
-    expect(y).toBe(1);
+  it("centres a transition on the cut and keeps both sources running", () => {
+    const p = project([clip("a", 0), clip("b", 30, { offset: 2, transition: { id: "blitz", duration: 10 } })]);
+    const [layer] = layersAt(p, 27);
+    expect(layer).toMatchObject({ kind: "transition", id: "blitz", progress: 0.2 });
+    if (layer?.kind !== "transition") return;
+    expect(layer.from?.time).toBeCloseTo(0.9);
+    expect(layer.to.time).toBeCloseTo(1.9);
+    expect(layersAt(p, 35)[0]?.kind).toBe("clip");
   });
 
-  it("crops top and bottom of a tall source in a wide frame", () => {
-    const [x, y] = coverScale(1080, 1920, 1920, 1080);
-    expect(x).toBe(1);
-    expect(y).toBeCloseTo(0.3164, 3);
+  it("starts from black after a gap", () => {
+    const p = project([clip("a", 60, { transition: { id: "blitz", duration: 10 } })]);
+    expect(layersAt(p, 59)).toEqual([]);
+    expect(layersAt(p, 60)[0]).toMatchObject({ kind: "transition", from: null, progress: 0 });
+  });
+
+  it("applies fades to picture and sound", () => {
+    const p = project([clip("a", 0, { fadeIn: 10, volume: 0.8 })]);
+    const [layer] = layersAt(p, 5);
+    expect(layer?.kind === "clip" && layer.view.look.alpha).toBe(0.5);
+    expect(soundsAt(p, 5)[0]?.volume).toBeCloseTo(0.4);
   });
 });
 
 describe("transitions", () => {
-  it("have unique ids and a shader entry point", () => {
+  it("have unique ids and a shader each", () => {
     expect(new Set(TRANSITIONS.map((t) => t.id)).size).toBe(TRANSITIONS.length);
     for (const t of TRANSITIONS) expect(t.glsl).toContain("vec4 transition(vec2 uv)");
-  });
-
-  it("offers calm and edit transitions", () => {
-    expect(TRANSITIONS.filter((t) => t.group === "ruhig").length).toBeGreaterThanOrEqual(5);
-    expect(TRANSITIONS.filter((t) => t.group === "edit").length).toBeGreaterThanOrEqual(5);
   });
 
   it("rejects unknown ids", () => {
     expect(() => byId("gibt-es-nicht")).toThrow();
   });
+});
+
+it("formats timecodes", () => {
+  expect(timecode(30 * 83 + 7, 30)).toBe("00:01:23:07");
 });

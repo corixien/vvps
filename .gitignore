@@ -9,7 +9,6 @@ src-tauri/gen/
 !.env.example
 
 # Media never goes into the public repo (own videos, music, purchased packs)
-public/testmedia/
 probe-output/
 packs/
 media/

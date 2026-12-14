@@ -1,8 +1,11 @@
 /**
  * Original VVPS transitions. The shader interface matches gl-transitions
  * (`transition(uv)`, `getFromColor`, `getToColor`, `progress`, `ratio`), so
- * further transitions can be dropped in the same way.
+ * further transitions can be dropped in the same way. Names, groups and
+ * lengths live in transitions.json, which the Rust core reads as well.
  */
+import catalog from "./transitions.json";
+
 export type TransitionGroup = "ruhig" | "edit";
 
 export interface Transition {
@@ -38,26 +41,15 @@ vec4 transition(vec2 uv) {
 const travel = (position: string, samples: number, shutter: number, scale: string) =>
   `abs(${position}(min(progress + ${(shutter / samples).toFixed(5)}, 1.0)) - ${position}(progress)) * ${scale}`;
 
-export const TRANSITIONS: Transition[] = [
-  {
-    id: "weiche-blende",
-    name: "Weiche Blende",
-    group: "ruhig",
-    duration: 0.8,
-    glsl: `
+const SHADERS: Record<string, string> = {
+  "weiche-blende": `
 vec4 transition(vec2 uv) {
   float t = smoothstep(0.0, 1.0, progress);
   vec3 a = toLinear(getFromColor(uv).rgb);
   vec3 b = toLinear(getToColor(uv).rgb);
   return vec4(toSrgb(mix(a, b, t)), 1.0);
 }`,
-  },
-  {
-    id: "abtauchen",
-    name: "Abtauchen (Schwarz)",
-    group: "ruhig",
-    duration: 1.1,
-    glsl: `
+  "abtauchen": `
 vec4 transition(vec2 uv) {
   float t = progress * 2.0;
   vec3 c = t < 1.0
@@ -65,13 +57,7 @@ vec4 transition(vec2 uv) {
     : getToColor(uv).rgb * smoothstep(0.0, 1.0, t - 1.0);
   return vec4(c, 1.0);
 }`,
-  },
-  {
-    id: "weicher-wisch",
-    name: "Weicher Wisch",
-    group: "ruhig",
-    duration: 0.9,
-    glsl: `
+  "weicher-wisch": `
 vec4 transition(vec2 uv) {
   float t = easeInOutCubic(progress);
   vec2 dir = normalize(vec2(1.0, 0.22));
@@ -80,13 +66,7 @@ vec4 transition(vec2 uv) {
   float m = smoothstep(d - edge, d + edge, mix(-edge, 1.0 + edge, t));
   return mix(getFromColor(uv), getToColor(uv), m);
 }`,
-  },
-  {
-    id: "unschaerfe-blende",
-    name: "Unschärfe-Blende",
-    group: "ruhig",
-    duration: 0.9,
-    glsl: `
+  "unschaerfe-blende": `
 vec4 transition(vec2 uv) {
   float radius = sin(progress * PI) * 0.035;
   float m = smoothstep(0.3, 0.7, progress);
@@ -101,52 +81,28 @@ vec4 transition(vec2 uv) {
   }
   return vec4(acc / 24.0, 1.0);
 }`,
-  },
-  {
-    id: "schieben",
-    name: "Schieben",
-    group: "ruhig",
-    duration: 0.8,
-    glsl: `
+  "schieben": `
 float move(float t) { return easeInOutQuart(t); }
 vec4 shot(vec2 uv, float t) {
   vec2 p = uv + vec2(move(t), 0.0);
   return p.x < 1.0 ? getFromColor(p) : getToColor(p - vec2(1.0, 0.0));
 }
 ${motionBlur(20, 0.035, travel("move", 20, 0.035, "resolution.x"))}`,
-  },
-  {
-    id: "sanfter-zoom",
-    name: "Sanfter Zoom",
-    group: "ruhig",
-    duration: 1.0,
-    glsl: `
+  "sanfter-zoom": `
 vec4 transition(vec2 uv) {
   float e = easeInOutCubic(progress);
   vec2 a = (uv - 0.5) / (1.0 + 0.16 * e) + 0.5;
   vec2 b = (uv - 0.5) / (1.0 + 0.16 * (1.0 - e)) + 0.5;
   return mix(getFromColor(a), getToColor(b), smoothstep(0.15, 0.85, progress));
 }`,
-  },
-  {
-    id: "reissschwenk",
-    name: "Reißschwenk",
-    group: "edit",
-    duration: 0.55,
-    glsl: `
+  "reissschwenk": `
 float move(float t) { return easeInOutQuint(t) * 2.0; }
 vec4 shot(vec2 uv, float t) {
   float x = move(t);
   return x < 1.0 ? getFromColor(uv + vec2(x, 0.0)) : getToColor(uv + vec2(x - 2.0, 0.0));
 }
 ${motionBlur(32, 0.075, travel("move", 32, 0.075, "resolution.x"))}`,
-  },
-  {
-    id: "zoom-punch",
-    name: "Zoom-Punch",
-    group: "edit",
-    duration: 0.6,
-    glsl: `
+  "zoom-punch": `
 float zoomAt(float t) {
   if (t < 0.5) return 1.0 + pow(t * 2.0, 3.0) * 1.8;
   return mix(0.45, 1.0, easeOutBack(t * 2.0 - 1.0));
@@ -162,13 +118,7 @@ vec4 shot(vec2 uv, float t) {
   return vec4(getToColor(pr).r, getToColor(pg).g, getToColor(pb).b, 1.0);
 }
 ${motionBlur(28, 0.07, travel("zoomAt", 28, 0.07, "length((uv - 0.5) * resolution)"))}`,
-  },
-  {
-    id: "dreh-zoom",
-    name: "Dreh-Zoom",
-    group: "edit",
-    duration: 0.65,
-    glsl: `
+  "dreh-zoom": `
 float angleAt(float t) {
   if (t < 0.5) return pow(t * 2.0, 3.0) * PI * 0.5;
   return -pow(1.0 - (t * 2.0 - 1.0), 3.0) * PI * 0.5;
@@ -182,13 +132,7 @@ vec4 shot(vec2 uv, float t) {
   return t < 0.5 ? getFromColor(q) : getToColor(q);
 }
 ${motionBlur(28, 0.07, travel("angleAt", 28, 0.07, "length((uv - 0.5) * resolution)"))}`,
-  },
-  {
-    id: "glitch",
-    name: "Glitch",
-    group: "edit",
-    duration: 0.55,
-    glsl: `
+  "glitch": `
 vec4 transition(vec2 uv) {
   float amount = sin(progress * PI);
   float tick = floor(progress * 14.0);
@@ -208,13 +152,7 @@ vec4 transition(vec2 uv) {
   c = mix(c, 1.0 - c.gbr, invert);
   return vec4(c, 1.0);
 }`,
-  },
-  {
-    id: "shake-cut",
-    name: "Shake-Cut",
-    group: "edit",
-    duration: 0.55,
-    glsl: `
+  "shake-cut": `
 float power(float t) {
   float k = t < 0.5 ? t * 2.0 : (1.0 - t) * 2.0;
   return k * k;
@@ -239,13 +177,7 @@ vec4 transition(vec2 uv) {
   float flash = 1.0 - smoothstep(0.0, 0.11, abs(progress - 0.5));
   return vec4(acc / 14.0 * (1.0 + flash * 0.7) + flash * 0.12, 1.0);
 }`,
-  },
-  {
-    id: "blitz",
-    name: "Blitz",
-    group: "edit",
-    duration: 0.6,
-    glsl: `
+  "blitz": `
 vec4 transition(vec2 uv) {
   float k = 1.0 - abs(progress * 2.0 - 1.0);
   float burn = pow(k, 2.4);
@@ -266,8 +198,13 @@ vec4 transition(vec2 uv) {
   vec3 c = base * (1.0 + burn * 0.7) + glow * burn * 0.9 + warm * pow(burn, 3.0) * 0.8;
   return vec4(min(c, 1.0), 1.0);
 }`,
-  },
-];
+};
+
+export const TRANSITIONS: Transition[] = catalog.map((entry) => ({
+  ...entry,
+  group: entry.group as TransitionGroup,
+  glsl: SHADERS[entry.id]!,
+}));
 
 export const byId = (id: string): Transition => {
   const found = TRANSITIONS.find((t) => t.id === id);

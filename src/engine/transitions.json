@@ -1,0 +1,14 @@
+[
+  { "id": "weiche-blende", "name": "Weiche Blende", "group": "ruhig", "duration": 0.8 },
+  { "id": "abtauchen", "name": "Abtauchen (Schwarz)", "group": "ruhig", "duration": 1.1 },
+  { "id": "weicher-wisch", "name": "Weicher Wisch", "group": "ruhig", "duration": 0.9 },
+  { "id": "unschaerfe-blende", "name": "Unschärfe-Blende", "group": "ruhig", "duration": 0.9 },
+  { "id": "schieben", "name": "Schieben", "group": "ruhig", "duration": 0.8 },
+  { "id": "sanfter-zoom", "name": "Sanfter Zoom", "group": "ruhig", "duration": 1.0 },
+  { "id": "reissschwenk", "name": "Reißschwenk", "group": "edit", "duration": 0.55 },
+  { "id": "zoom-punch", "name": "Zoom-Punch", "group": "edit", "duration": 0.6 },
+  { "id": "dreh-zoom", "name": "Dreh-Zoom", "group": "edit", "duration": 0.65 },
+  { "id": "glitch", "name": "Glitch", "group": "edit", "duration": 0.55 },
+  { "id": "shake-cut", "name": "Shake-Cut", "group": "edit", "duration": 0.55 },
+  { "id": "blitz", "name": "Blitz", "group": "edit", "duration": 0.6 }
+]

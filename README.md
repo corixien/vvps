@@ -3,44 +3,52 @@
 Ein Windows-Videoeditor, in dem [Claude Code](https://claude.com/claude-code) das Video schneidet,
 während man live zuschaut und jederzeit selbst eingreifen kann.
 
-**Stand:** Meilenstein 1 von 6 – eine Probe, die die eigenen Übergänge zeigt und misst, was Vorschau
-und Export auf dem Rechner leisten. Schneiden kann die App noch nicht.
-
 ## Starten
 
 Voraussetzungen: Windows 10/11 mit WebView2, [Rust](https://rustup.rs) mit den MSVC-Build-Tools,
-Node.js 22 oder neuer, FFmpeg im `PATH`.
+Node.js 22 oder neuer, FFmpeg und `claude` im `PATH`.
 
 ```powershell
 npm install
-npm run testmedia   # erzeugt die Testclips für die Messung
 npm run app
 ```
 
-Prüfen (Typen, Tests, Rust-Tests):
+Beim ersten Start fragt Claude Code im Terminal rechts einmal, ob du dem Projektordner vertraust.
+Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projekts.
+
+## Was geht
+
+- Videos, Bilder und Musik importieren (kleine Proxys für die Vorschau)
+- Mehrere Spuren: schneiden, trimmen, verschieben, Lücken schließen, Tempo, Anmerkungen
+- Größe, Position, Drehung, Deckkraft, Farbe, Lautstärke, Ein- und Ausblenden
+- 12 eigene Übergänge
+- Rückgängig und Wiederholen
+- Export als MP4 (H.264 und AAC), quer, hochkant oder quadratisch
+- Claude steuert alles über MCP, sieht Bilder des Materials und der fertigen Timeline und hat
+  eigene Skills für Schnitt, Shorts, Montagen und Erklärvideos
+
+## Noch nicht
+
+Keyframes und Speed-Ramps, Titel und Grafiken, Sprache verstehen und Untertitel, Beat-Erkennung,
+ins Bild zeichnen.
+
+## Tasten
+
+| Taste | Wirkung |
+|---|---|
+| Leertaste | Abspielen / Pause |
+| S | An der Abspielposition teilen |
+| Entf / Umschalt+Entf | Löschen / Löschen und Lücke schließen |
+| M | Anmerkung für Claude |
+| Strg+Z / Strg+Y | Rückgängig / Wiederholen |
+| Pfeile (mit Umschalt) | Ein Bild (eine Sekunde) weiter |
+| Strg+Mausrad | Timeline zoomen |
+
+## Entwickeln
 
 ```powershell
 npm run check
 ```
-
-## Übergänge
-
-12 eigene Shader in [`src/engine/transitions.ts`](src/engine/transitions.ts):
-
-| Ruhig | Edit |
-|---|---|
-| Weiche Blende, Abtauchen, Weicher Wisch, Unschärfe-Blende, Schieben, Sanfter Zoom | Reißschwenk, Zoom-Punch, Dreh-Zoom, Glitch, Shake-Cut, Blitz |
-
-Die Schnittstelle entspricht [gl-transitions](https://github.com/gl-transitions/gl-transitions).
-
-## Geplant
-
-1. Probe: Übergänge und Vorschau-Tempo ✔
-2. Kern: Import, Timeline, Vorschau, Schnitt, Rückgängig, Export
-3. Claude: Terminal in der App, MCP-Server, Skills, Änderungen live sichtbar
-4. Übergänge, Titel und Grafiken
-5. Sprache verstehen und auf den Beat schneiden
-6. Anmerkungen, restliche Handwerkzeuge, Feinschliff
 
 ## Lizenz
 
