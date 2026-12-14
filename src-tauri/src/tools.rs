@@ -1,0 +1,274 @@
+//! The tools Claude calls through MCP.
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter};
+
+use crate::commands::TRANSITIONS;
+use crate::editor::{self, editor, lock};
+use crate::effects::EFFECTS;
+use crate::export::Options;
+use crate::mcp::Content;
+use crate::media::{self, ImportMode};
+use crate::model::{Media, MediaKind};
+use crate::{captions, describe, graphics};
+
+fn list_graphics(app: &AppHandle) -> Vec<String> {
+    let media: Vec<Media> = lock(&editor(app).store).project.media.clone();
+    media
+        .iter()
+        .filter(|m| m.kind == MediaKind::Graphic)
+        .map(|m| {
+            let info = editor::ask_window(app, "graphic-info", json!({ "media": m.id }))
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+            format!("{} {}", m.id, info.unwrap_or_else(|e| format!("FEHLER: {e}")))
+        })
+        .collect()
+}
+
+/// Writes a graphic and draws it once. A broken one is not kept.
+fn save_graphic(app: &AppHandle, name: &str, code: &str) -> Result<Vec<Content>, String> {
+    if code.len() > 200_000 {
+        return Err("Grafik ist zu groß".into());
+    }
+    let dir = lock(&editor(app).store).dir.clone();
+    let path = graphics::file(&dir, name)?;
+    let previous = std::fs::read_to_string(&path).ok();
+    std::fs::write(&path, code).map_err(|e| e.to_string())?;
+    let id = graphics::id(name);
+    editor::reload_graphic(app)?;
+    match editor::ask_window(app, "graphic-check", json!({ "media": id })) {
+        Ok(picture) => Ok(vec![
+            Content::Text(format!("Gespeichert als {id}. So sieht sie nach 2 Sekunden aus:")),
+            Content::Jpeg(picture),
+        ]),
+        Err(error) => {
+            match previous {
+                Some(code) => std::fs::write(&path, code).map_err(|e| e.to_string())?,
+                None => {
+                    let _ = std::fs::remove_file(&path);
+                    lock(&editor(app).store).project.media.retain(|m| m.id != id);
+                }
+            }
+            editor::reload_graphic(app)?;
+            Err(format!("Nicht gespeichert: {error}"))
+        }
+    }
+}
+
+fn effect_list() -> String {
+    EFFECTS
+        .iter()
+        .map(|e| {
+            let params: Vec<String> = e
+                .params
+                .iter()
+                .map(|p| match (&p.choices, p.min, p.max) {
+                    (Some(c), ..) => format!("{} (0..{}: {})", p.key, c.len() - 1, c.join("/")),
+                    (None, Some(min), Some(max)) => format!("{} ({min}..{max}, sonst {})", p.key, p.default),
+                    _ => format!("{} (Text, sonst {})", p.key, p.default),
+                })
+                .collect();
+            format!("{} – {} [{}]: {}", e.kind, e.name, e.group, params.join(", "))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Waits for a running job, but not so long that the call times out.
+fn wait_for_job(app: &AppHandle, seconds: u64) -> editor::Job {
+    for _ in 0..seconds * 2 {
+        if editor::job(app).state != "running" {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    editor::job(app)
+}
+
+fn transcript(app: &AppHandle) -> String {
+    let job = editor::job(app);
+    if job.state == "running" && job.what == "transcribe" {
+        return format!("Spracherkennung läuft: {:.0} % ({}). Gleich noch einmal get_transcript.", job.progress * 100.0, job.message);
+    }
+    let lines: Vec<String> = captions::shown(&lock(&editor(app).store).project)
+        .iter()
+        .map(|c| format!("{} {:.2}-{:.2} {}", c.id, c.from, c.to, c.text))
+        .collect();
+    if lines.is_empty() {
+        "Noch keine Untertitel. Mit transcribe erzeugen.".into()
+    } else {
+        lines.join("\n")
+    }
+}
+
+fn voice_track(app: &AppHandle, args: &Value) -> Result<String, String> {
+    match args["track"].as_str() {
+        Some(t) => Ok(t.into()),
+        None => editor::default_voice_track(&lock(&editor(app).store).project).ok_or_else(|| "keine Spur mit Ton".into()),
+    }
+}
+
+pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, String> {
+    let text = |t: String| Ok(vec![Content::Text(t)]);
+    let times = || -> Result<Vec<f64>, String> {
+        let list: Vec<f64> = serde_json::from_value(args["times"].clone())
+            .map_err(|_| "times: Liste von Sekunden".to_string())?;
+        if list.is_empty() || list.len() > 8 {
+            return Err("times: 1 bis 8 Zeitpunkte".into());
+        }
+        Ok(list)
+    };
+    let number = |key: &str| args[key].as_f64();
+    let string = |key: &str| args[key].as_str().ok_or_else(|| format!("{key} fehlt"));
+    let steps = || args["steps"].as_u64().unwrap_or(1).clamp(1, 200) as u32;
+    // Lets the window highlight what changes now.
+    let start = || {
+        let _ = app.emit("claude-start", ());
+    };
+    let did = |said: String| {
+        let _ = app.emit("claude-did", vec![said.clone()]);
+        text(said)
+    };
+    let editor_state = editor(app);
+    match name {
+        "get_project" => {
+            let mut state = describe::describe(&lock(&editor_state.store).project);
+            let ui = lock(&editor_state.ui);
+            state["playhead"] = json!(ui.playhead);
+            state["selected"] = json!(ui.selected);
+            text(state.to_string())
+        }
+        "edit" => {
+            let commands: Vec<Value> = match &args["commands"] {
+                Value::Array(list) => list.clone(),
+                // Some models send the list as a string.
+                Value::String(s) => serde_json::from_str(s).map_err(|e| format!("commands: {e}"))?,
+                _ => return Err("commands: Liste von Befehlen".into()),
+            };
+            start();
+            let said = editor::run(app, commands)?;
+            let _ = app.emit("claude-did", &said);
+            text(said.join("\n"))
+        }
+        "import_media" => {
+            let paths: Vec<String> =
+                serde_json::from_value(args["paths"].clone()).map_err(|e| format!("paths: {e}"))?;
+            // Claude never deletes originals: at most they are copied.
+            let mode = if args["copy"].as_bool() == Some(true) { ImportMode::Copy } else { ImportMode::Keep };
+            text(editor::import(app, &paths, mode)?.join("\n"))
+        }
+        "view_media" => {
+            let id = args["media"].as_str().unwrap_or_default();
+            let item = lock(&editor_state.store)
+                .project
+                .media(id)
+                .cloned()
+                .ok_or_else(|| format!("Medium {id} gibt es nicht"))?;
+            let mut content = Vec::new();
+            for time in times()? {
+                content.push(Content::Text(format!("{} bei {time:.2}s", item.name)));
+                content.push(Content::Jpeg(media::still(&item.path, time, 640)?));
+            }
+            Ok(content)
+        }
+        "view_frames" => {
+            let mut content = Vec::new();
+            for time in times()? {
+                content.push(Content::Text(format!("Timeline bei {time:.2}s")));
+                content.push(Content::Jpeg(editor::ask_window(app, "frame-request", json!({ "time": time }))?));
+            }
+            Ok(content)
+        }
+        "list_graphics" => text(list_graphics(app).join("\n")),
+        "save_graphic" => save_graphic(app, args["name"].as_str().unwrap_or_default(), string("code")?),
+        "list_effects" => text(effect_list()),
+        "list_transitions" => text(
+            TRANSITIONS
+                .iter()
+                .map(|t| format!("{} – {} ({}, {}s)", t.id, t.name, t.group, t.duration))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+        "seek" => {
+            let time = number("time").ok_or("time: Sekunden")?.max(0.0);
+            app.emit("seek", time).map_err(|e| e.to_string())?;
+            text(format!("Abspielposition bei {time:.2}s"))
+        }
+        "transcribe" => {
+            let language = args["language"].as_str().unwrap_or("auto").to_string();
+            let vocabulary = args["vocabulary"].as_str().unwrap_or_default().to_string();
+            let model = args["model"].as_str().unwrap_or("small");
+            editor::transcribe(app, args["track"].as_str().map(str::to_string), model, language, vocabulary)?;
+            let job = wait_for_job(app, 90);
+            if job.state == "error" {
+                return Err(job.message);
+            }
+            text(transcript(app))
+        }
+        "get_transcript" => text(transcript(app)),
+        "find_pauses" => {
+            let track = voice_track(app, &args)?;
+            let found = editor::find_pauses(app, &track, number("min").unwrap_or(0.6), number("pad").unwrap_or(0.12), number("threshold"))?;
+            // The human sees the same marks and can take them over or not.
+            let _ = app.emit("pauses", json!({ "track": track, "ranges": found }));
+            let list: Vec<String> = found.iter().map(|r| format!("{:.2}-{:.2}", r.from, r.to)).collect();
+            text(format!(
+                "{} Pausen auf {track}: {}\nSchneiden: edit mit cut_range je Pause, von der letzten zur ersten.",
+                list.len(),
+                list.join(", ")
+            ))
+        }
+        "cut_pauses" => {
+            let track = voice_track(app, &args)?;
+            let found = editor::find_pauses(app, &track, number("min").unwrap_or(0.6), number("pad").unwrap_or(0.12), number("threshold"))?;
+            if found.is_empty() {
+                return text("Keine Pausen gefunden".into());
+            }
+            start();
+            let commands = found.iter().rev().map(|r| json!({"cmd": "cut_range", "from": r.from, "to": r.to})).collect();
+            editor::run(app, commands)?;
+            let saved: f64 = found.iter().map(|r| r.to - r.from).sum();
+            did(format!("{} Pausen geschnitten, {saved:.1}s kürzer", found.len()))
+        }
+        "duck_music" => {
+            start();
+            let voice = match args["voice"].as_str() {
+                Some(v) => v.to_string(),
+                None => voice_track(app, &Value::Null)?,
+            };
+            did(editor::duck(app, string("music")?, &voice, number("level").unwrap_or(0.25))?)
+        }
+        "freeze_frame" => {
+            start();
+            did(editor::freeze_frame(app, string("clip")?, number("at").ok_or("at: Sekunden")?, number("duration").unwrap_or(2.0))?)
+        }
+        "reverse_clip" => {
+            start();
+            did(editor::reverse_clip(app, string("clip")?)?)
+        }
+        "undo" => {
+            start();
+            text(format!("{} Schritt(e) zurückgenommen", editor::history(app, false, steps())?))
+        }
+        "redo" => {
+            start();
+            text(format!("{} Schritt(e) wiederhergestellt", editor::history(app, true, steps())?))
+        }
+        "export" => {
+            let options: Options = serde_json::from_value(args.clone()).map_err(|e| format!("Export: {e}"))?;
+            text(format!("Export gestartet: {}", editor::export(app, options)?))
+        }
+        "export_status" => {
+            let status = editor::export_status(app);
+            text(serde_json::to_string(&status).map_err(|e| e.to_string())?)
+        }
+        "import_lut" => {
+            let name = editor::import_lut(app, &Path::new(string("path")?).display().to_string())?;
+            text(format!("Look liegt im Projekt: {name}. Als file-Wert am Effekt lut verwenden."))
+        }
+        other => Err(format!("unbekanntes Werkzeug {other}")),
+    }
+}

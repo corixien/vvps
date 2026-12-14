@@ -2,6 +2,7 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::effects;
 use crate::model::{Clip, Project};
 
 pub fn describe(project: &Project) -> Value {
@@ -16,8 +17,8 @@ pub fn describe(project: &Project) -> Value {
         out.insert("end".into(), secs(c.end()));
         out.insert("offset".into(), json!(c.offset));
         let all = serde_json::to_value(c).unwrap_or_default();
+        let skip = ["id", "media", "start", "duration", "offset", "fadeIn", "fadeOut", "transition", "keys", "effects"];
         for (key, value) in all.as_object().into_iter().flatten() {
-            let skip = ["id", "media", "start", "duration", "offset", "fadeIn", "fadeOut", "transition"];
             if !skip.contains(&key.as_str()) && *value != defaults[key] {
                 out.insert(key.clone(), value.clone());
             }
@@ -31,10 +32,35 @@ pub fn describe(project: &Project) -> Value {
         if let Some(t) = &c.transition {
             out.insert("transition".into(), json!({"id": t.id, "duration": secs(t.duration)}));
         }
+        if !c.keys.is_empty() {
+            let curves: Map<String, Value> = c
+                .keys
+                .iter()
+                .map(|(prop, keys)| {
+                    let list: Vec<Value> = keys.iter().map(|k| json!({"at": secs(k.t), "value": k.v, "ease": k.e})).collect();
+                    (prop.clone(), json!(list))
+                })
+                .collect();
+            out.insert("keys".into(), Value::Object(curves));
+        }
+        if !c.effects.is_empty() {
+            let list: Vec<Value> = c
+                .effects
+                .iter()
+                .map(|e| {
+                    let mut entry = json!({"id": e.id, "kind": e.kind, "params": effects::values(&e.kind, &e.params)});
+                    if !e.on {
+                        entry["on"] = json!(false);
+                    }
+                    entry
+                })
+                .collect();
+            out.insert("effects".into(), json!(list));
+        }
         Value::Object(out)
     };
     let tl = &project.timeline;
-    json!({
+    let mut out = json!({
         "name": tl.name,
         "width": tl.width,
         "height": tl.height,
@@ -53,15 +79,38 @@ pub fn describe(project: &Project) -> Value {
                 _ => "bereit",
             },
         })).collect::<Vec<_>>(),
-        "tracks": tl.tracks.iter().map(|t| json!({
-            "id": t.id,
-            "kind": t.kind,
-            "muted": t.muted,
-            "hidden": t.hidden,
-            "clips": t.clips.iter().map(&clip).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
+        "tracks": tl.tracks.iter().map(|t| {
+            let mut track = json!({
+                "id": t.id,
+                "kind": t.kind,
+                "clips": t.clips.iter().map(&clip).collect::<Vec<_>>(),
+            });
+            for (key, set) in [("muted", t.muted), ("hidden", t.hidden), ("locked", t.locked)] {
+                if set {
+                    track[key] = json!(true);
+                }
+            }
+            if !t.name.is_empty() {
+                track["name"] = json!(t.name);
+            }
+            if t.volume != 1.0 {
+                track["volume"] = json!(t.volume);
+            }
+            track
+        }).collect::<Vec<_>>(),
         "markers": tl.markers.iter().map(|m| json!({
             "id": m.id, "at": secs(m.at), "text": m.text, "done": m.done,
         })).collect::<Vec<_>>(),
-    })
+    });
+    if tl.mark_in.is_some() || tl.mark_out.is_some() {
+        out["range"] = json!({"in": tl.mark_in.map(&secs), "out": tl.mark_out.map(&secs)});
+    }
+    if !tl.captions.is_empty() {
+        out["captions"] = json!({
+            "count": tl.captions.len(),
+            "style": tl.caption_style,
+            "hint": "Texte mit get_transcript",
+        });
+    }
+    out
 }

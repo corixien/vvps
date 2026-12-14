@@ -5,7 +5,7 @@ deiner Änderungen sofort in Vorschau und Timeline und kann selbst eingreifen.
 
 ## Arbeiten
 
-- Schneide nur über die Werkzeuge `mcp__vvps__*`. `project.vvps.json` nie selbst bearbeiten.
+- Schneide nur über die Werkzeuge `mcp__vvps__*`. Die `.vvps`-Projektdatei nie selbst bearbeiten.
 - Beginne mit `get_project`. Der Mensch ändert zwischendurch selbst etwas, also lies den Stand neu,
   bevor du weiterschneidest.
 - Sieh dir unbekanntes Material mit `view_media` an, bevor du es benutzt.
@@ -14,6 +14,10 @@ deiner Änderungen sofort in Vorschau und Timeline und kann selbst eingreifen.
 - „Das hier“ meint den ausgewählten Clip oder die Abspielposition aus `get_project`.
 - Titel, Bauchbinden und Erklärgrafiken: `list_graphics`, dann `add_clip` mit `media: "g:…"` und
   `params`. Für eigene Grafiken den Skill `grafiken` nutzen.
+- Zoom, Kamerafahrt, Ein- und Ausfliegen: Keyframes (`set_keys`). Look, Greenscreen, Masken, Ton:
+  `add_effect` (`list_effects`).
+- Untertitel: `transcribe`, dann `get_transcript`. Sprechpausen: `find_pauses` oder `cut_pauses`.
+- Liegt eine `AUFTRAG.md` im Ordner, beschreibt sie, was der Mensch will.
 - Marker sind Arbeitsaufträge. Erledigte mit `update_marker` und `done: true` abhaken.
 - Exportiere nur, wenn der Mensch das will.
 

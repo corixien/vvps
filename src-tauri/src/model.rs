@@ -1,6 +1,10 @@
 //! The project file. Timeline positions are whole frames, source times are seconds.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+
+use crate::anim::{self, Key};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -27,6 +31,21 @@ pub enum Fit {
     Contain,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Blend {
+    #[default]
+    Normal,
+    Multiply,
+    Screen,
+    Add,
+    Overlay,
+    Darken,
+    Lighten,
+    Difference,
+    SoftLight,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Media {
@@ -47,6 +66,12 @@ pub struct Media {
     /// Fingerprint of a graphic's code, so the window reloads it when it changes.
     #[serde(default)]
     pub revision: u32,
+    /// Loudness curve of the sound, for the waveform in the timeline.
+    #[serde(default)]
+    pub peaks: Option<String>,
+    /// Small pictures side by side, for the clips in the timeline.
+    #[serde(default)]
+    pub strip: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -54,6 +79,24 @@ pub struct Transition {
     pub id: String,
     /// Frames, centred on the cut.
     pub duration: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Effect {
+    pub id: String,
+    pub kind: String,
+    #[serde(default = "yes")]
+    pub on: bool,
+    #[serde(default)]
+    pub params: serde_json::Map<String, serde_json::Value>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn one() -> f64 {
+    1.0
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -77,6 +120,14 @@ pub struct Clip {
     pub brightness: f64,
     pub contrast: f64,
     pub saturation: f64,
+    /// Parts cut off the source, as a fraction of its width / height.
+    pub crop_left: f64,
+    pub crop_top: f64,
+    pub crop_right: f64,
+    pub crop_bottom: f64,
+    /// -1 left, 1 right.
+    pub pan: f64,
+    pub blend: Blend,
     pub fit: Fit,
     pub fade_in: u32,
     pub fade_out: u32,
@@ -84,6 +135,9 @@ pub struct Clip {
     pub transition: Option<Transition>,
     /// Texts, colours and numbers of a graphic.
     pub params: serde_json::Map<String, serde_json::Value>,
+    /// Keyframes by property; effect parameters as `fx:<effect id>.<param>`.
+    pub keys: BTreeMap<String, Vec<Key>>,
+    pub effects: Vec<Effect>,
 }
 
 impl Default for Clip {
@@ -104,11 +158,19 @@ impl Default for Clip {
             brightness: 0.0,
             contrast: 1.0,
             saturation: 1.0,
+            crop_left: 0.0,
+            crop_top: 0.0,
+            crop_right: 0.0,
+            crop_bottom: 0.0,
+            pan: 0.0,
+            blend: Blend::Normal,
             fit: Fit::Cover,
             fade_in: 0,
             fade_out: 0,
             transition: None,
             params: serde_json::Map::new(),
+            keys: BTreeMap::new(),
+            effects: Vec::new(),
         }
     }
 }
@@ -117,18 +179,73 @@ impl Clip {
     pub fn end(&self) -> u32 {
         self.start + self.duration
     }
+
+    fn keys_of(&self, prop: &str) -> &[Key] {
+        self.keys.get(prop).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn speed_at(&self, local: f64) -> f64 {
+        anim::value_at(self.keys_of("speed"), local, self.speed).clamp(0.1, 16.0)
+    }
+
+    /// Seconds of source material used up after `local` frames.
+    pub fn source_span(&self, local: u32, fps: u32) -> f64 {
+        if self.keys_of("speed").is_empty() {
+            return local as f64 / fps as f64 * self.speed;
+        }
+        (0..local).map(|f| self.speed_at(f as f64 + 0.5)).sum::<f64>() / fps as f64
+    }
+
+    /// The frame (from the clip start) at which `seconds` of source are used up.
+    pub fn frame_of_source(&self, seconds: f64, fps: u32) -> u32 {
+        if self.keys_of("speed").is_empty() {
+            return (seconds / self.speed * fps as f64).round().max(0.0) as u32;
+        }
+        let mut used = 0.0;
+        for f in 0..self.duration {
+            let next = used + self.speed_at(f as f64 + 0.5) / fps as f64;
+            if next >= seconds {
+                return if seconds - used < next - seconds { f } else { f + 1 };
+            }
+            used = next;
+        }
+        self.duration
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Track {
     pub id: String,
     pub kind: TrackKind,
     #[serde(default)]
+    pub name: String,
+    #[serde(default)]
     pub muted: bool,
     #[serde(default)]
     pub hidden: bool,
+    #[serde(default)]
+    pub locked: bool,
+    /// Volume of the whole track.
+    #[serde(default = "one")]
+    pub volume: f64,
     /// Sorted by start, never overlapping.
     pub clips: Vec<Clip>,
+}
+
+impl Track {
+    pub fn new(id: impl Into<String>, kind: TrackKind) -> Self {
+        Track {
+            id: id.into(),
+            kind,
+            name: String::new(),
+            muted: false,
+            hidden: false,
+            locked: false,
+            volume: 1.0,
+            clips: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -138,6 +255,48 @@ pub struct Marker {
     pub text: String,
     #[serde(default)]
     pub done: bool,
+}
+
+/// One spoken word; times like the caption it belongs to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Word {
+    pub s: f64,
+    pub e: f64,
+    pub w: String,
+}
+
+/// A subtitle. From speech recognition it belongs to a source file and follows
+/// every cut of it; written by hand (`media` empty) it sits on the timeline.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Caption {
+    pub id: String,
+    #[serde(default)]
+    pub media: String,
+    /// Seconds in the source, or on the timeline when `media` is empty.
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<Word>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CaptionStyle {
+    /// "ruhig", "box" or "wort" (word by word).
+    pub look: String,
+    /// Letter height on a picture whose short side is 1080.
+    pub size: f64,
+    /// 0 top, 1 bottom.
+    pub y: f64,
+    pub accent: String,
+    pub visible: bool,
+}
+
+impl Default for CaptionStyle {
+    fn default() -> Self {
+        CaptionStyle { look: "box".into(), size: 54.0, y: 0.86, accent: "#5b8fce".into(), visible: true }
+    }
 }
 
 /// Everything that undo restores.
@@ -150,6 +309,15 @@ pub struct Timeline {
     pub fps: u32,
     pub tracks: Vec<Track>,
     pub markers: Vec<Marker>,
+    #[serde(default)]
+    pub captions: Vec<Caption>,
+    #[serde(default)]
+    pub caption_style: CaptionStyle,
+    /// In and out point for playing and exporting a part.
+    #[serde(default)]
+    pub mark_in: Option<u32>,
+    #[serde(default)]
+    pub mark_out: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -159,17 +327,13 @@ pub struct Project {
     pub timeline: Timeline,
     pub media: Vec<Media>,
     pub next_id: u64,
+    /// The Claude conversation that belongs to this project.
+    #[serde(default)]
+    pub claude_session: Option<String>,
 }
 
 impl Project {
     pub fn new(name: &str) -> Self {
-        let track = |id: &str, kind| Track {
-            id: id.into(),
-            kind,
-            muted: false,
-            hidden: false,
-            clips: Vec::new(),
-        };
         Project {
             timeline: Timeline {
                 name: name.into(),
@@ -177,15 +341,20 @@ impl Project {
                 height: 1080,
                 fps: 30,
                 tracks: vec![
-                    track("V2", TrackKind::Video),
-                    track("V1", TrackKind::Video),
-                    track("A1", TrackKind::Audio),
-                    track("A2", TrackKind::Audio),
+                    Track::new("V2", TrackKind::Video),
+                    Track::new("V1", TrackKind::Video),
+                    Track::new("A1", TrackKind::Audio),
+                    Track::new("A2", TrackKind::Audio),
                 ],
                 markers: Vec::new(),
+                captions: Vec::new(),
+                caption_style: CaptionStyle::default(),
+                mark_in: None,
+                mark_out: None,
             },
             media: Vec::new(),
             next_id: 1,
+            claude_session: None,
         }
     }
 
@@ -203,5 +372,9 @@ impl Project {
             .flat_map(|t| t.clips.iter().map(Clip::end))
             .max()
             .unwrap_or(0)
+    }
+
+    pub fn media(&self, id: &str) -> Option<&Media> {
+        self.media.iter().find(|m| m.id == id)
     }
 }

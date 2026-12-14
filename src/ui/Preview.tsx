@@ -1,0 +1,310 @@
+/** The picture with its guides and drag handles, and the transport below it. */
+import { useRef, useState, type RefObject } from "react";
+import { fitSize } from "../engine/compositor";
+import { commandsFor, type Draft } from "../engine/draft";
+import { layersAt, timecode, viewsOf, type View } from "../engine/timeline";
+import { run } from "../core";
+import type { Project } from "../types";
+import { drag } from "./controls";
+import { CutBack, CutNext, FrameBack, FrameNext, Full, Grid, Loop, MarkIn, MarkOut, Pause, Play, ToEnd, ToStart } from "./Icons";
+import { Dropdown, MenuList, type Item } from "./Menu";
+
+export type Quality = "auto" | 1 | 0.75 | 0.5 | 0.33 | 0.25;
+
+const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
+
+export function previewSize(project: Project, quality: Quality): [number, number] {
+  const factor = quality === "auto" ? Math.min(1, 960 / Math.max(project.width, project.height)) : quality;
+  return [even(project.width * factor), even(project.height * factor)];
+}
+
+export const OVERLAYS: { id: string; label: string; group: string }[] = [
+  { id: "thirds", label: "Drittel-Raster", group: "Hilfslinien" },
+  { id: "grid", label: "Feines Raster", group: "Hilfslinien" },
+  { id: "center", label: "Mittelkreuz", group: "Hilfslinien" },
+  { id: "safe", label: "Sicherheitsränder", group: "Hilfslinien" },
+  { id: "social", label: "Shorts / Reels / TikTok-Bedienfelder", group: "Plattformen" },
+  { id: "r916", label: "Ausschnitt 9:16", group: "Ausschnitte" },
+  { id: "r11", label: "Ausschnitt 1:1", group: "Ausschnitte" },
+  { id: "r45", label: "Ausschnitt 4:5", group: "Ausschnitte" },
+  { id: "r239", label: "Kino 2,39:1", group: "Ausschnitte" },
+];
+
+function Guides({ W, H, on }: { W: number; H: number; on: Record<string, boolean> }) {
+  const lines: string[] = [];
+  const split = (parts: number) => {
+    for (let i = 1; i < parts; i++) lines.push(`M${(W * i) / parts} 0V${H}M0 ${(H * i) / parts}H${W}`);
+  };
+  if (on.thirds) split(3);
+  if (on.grid) split(10);
+  if (on.center) lines.push(`M${W / 2} ${H / 2 - H * 0.05}v${H * 0.1}M${W / 2 - H * 0.05} ${H / 2}h${H * 0.1}`);
+  const inset = (share: number) => `M${W * share} ${H * share}H${W * (1 - share)}V${H * (1 - share)}H${W * share}Z`;
+  if (on.safe) lines.push(inset(0.035), inset(0.05));
+  /** Darkens what a picture of this shape would cut off. */
+  const window = (ratio: number) => {
+    const w = Math.min(W, H * ratio);
+    const h = Math.min(H, W / ratio);
+    return `M0 0H${W}V${H}H0ZM${(W - w) / 2} ${(H - h) / 2}V${(H + h) / 2}H${(W + w) / 2}V${(H - h) / 2}Z`;
+  };
+  const masks = (
+    [
+      ["r916", 9 / 16],
+      ["r11", 1],
+      ["r45", 4 / 5],
+      ["r239", 2.39],
+    ] as const
+  ).filter(([id]) => on[id]);
+  const social = () => {
+    // Where the apps lay their own buttons over a vertical video.
+    const w = Math.min(W, (H * 9) / 16);
+    const x = (W - w) / 2;
+    return `M${x} 0h${w}v${H * 0.11}h${-w}ZM${x} ${H * 0.78}h${w}v${H * 0.22}h${-w}ZM${x + w * 0.84} ${H * 0.4}h${w * 0.16}v${H * 0.38}h${-w * 0.16}Z`;
+  };
+  return (
+    <>
+      {masks.map(([id, ratio]) => (
+        <path key={id} className="mask" d={window(ratio)} fillRule="evenodd" />
+      ))}
+      {on.social && <path className="zone" d={social()} />}
+      {lines.length > 0 && <path className="guide" d={lines.join("")} />}
+    </>
+  );
+}
+
+interface Box {
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  angle: number;
+}
+
+/** The visible rectangle of a clip in project pixels, as the compositor places it. */
+function boxOf(project: Project, view: View): Box {
+  const { width: W, height: H } = project;
+  const { media, look } = view;
+  const [sw, sh] = media.kind === "graphic" || !media.width ? [W, H] : [media.width, media.height];
+  const [w, h] = fitSize(look.fit, sw, sh, W, H);
+  const [dw, dh] = [w * look.scale, h * look.scale];
+  const [l, t, r, b] = look.crop;
+  const a = (look.rotation * Math.PI) / 180;
+  const [mx, my] = [((l - r) / 2) * dw, ((t - b) / 2) * dh];
+  return {
+    cx: W / 2 + look.x * W + mx * Math.cos(a) - my * Math.sin(a),
+    cy: H / 2 + look.y * H + mx * Math.sin(a) + my * Math.cos(a),
+    w: Math.max(1, dw * (1 - l - r)),
+    h: Math.max(1, dh * (1 - t - b)),
+    angle: look.rotation,
+  };
+}
+
+const inside = (box: Box, x: number, y: number) => {
+  const a = (-box.angle * Math.PI) / 180;
+  const [dx, dy] = [x - box.cx, y - box.cy];
+  return Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) <= box.w / 2 && Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) <= box.h / 2;
+};
+
+interface Props {
+  /** With the current draft applied. */
+  project: Project;
+  canvas: RefObject<HTMLCanvasElement | null>;
+  frame: number;
+  length: number;
+  playing: boolean;
+  rate: number;
+  selected: string | null;
+  select: (id: string | null) => void;
+  setDraft: (draft: Draft | null) => void;
+  seek: (frame: number) => void;
+  togglePlay: () => void;
+  jumpCut: (direction: 1 | -1) => void;
+  setRange: (side: "in" | "out") => void;
+  loop: boolean;
+  setLoop: (loop: boolean) => void;
+  quality: Quality;
+  setQuality: (quality: Quality) => void;
+  overlays: Record<string, boolean>;
+  setOverlays: (overlays: Record<string, boolean>) => void;
+  empty: boolean;
+  note: { id: number; text: string } | null;
+}
+
+export function Preview(p: Props) {
+  const { project, frame, length, playing, seek } = p;
+  const { width: W, height: H, fps } = project;
+  const svg = useRef<SVGSVGElement>(null);
+  const frameBox = useRef<HTMLDivElement>(null);
+  const [snapped, setSnapped] = useState({ x: false, y: false });
+  const [typing, setTyping] = useState<string | null>(null);
+  const [cw, ch] = previewSize(project, p.quality);
+
+  const views = layersAt(project, frame).flatMap(viewsOf);
+  const active = playing ? undefined : views.find((v) => v.clip.id === p.selected);
+  const trackOf = (id: string) => project.tracks.find((t) => t.clips.some((c) => c.id === id));
+  const box = active && !trackOf(active.clip.id)?.locked ? boxOf(project, active) : null;
+
+  /** Pointer position in project pixels. */
+  const point = (e: { clientX: number; clientY: number }) => {
+    const m = svg.current!.getScreenCTM()!.inverse();
+    return new DOMPoint(e.clientX, e.clientY).matrixTransform(m);
+  };
+  /** Screen pixels as project pixels, for handles of a constant size. */
+  const unit = () => {
+    const m = svg.current?.getScreenCTM();
+    return m ? 1 / m.a : W / 600;
+  };
+
+  const transform = (e: React.PointerEvent, view: View, mode: "move" | "scale" | "rotate") => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const start = point(e);
+    const b = boxOf(project, view);
+    const { x, y, scale, rotation } = view.look;
+    let change: Record<string, number> | null = null;
+    drag(
+      e,
+      (m) => {
+        const now = point(m);
+        if (mode === "move") {
+          let nx = x + (now.x - start.x) / W;
+          let ny = y + (now.y - start.y) / H;
+          const snap = { x: !m.ctrlKey && Math.abs(nx) < 0.012, y: !m.ctrlKey && Math.abs(ny) < 0.012 };
+          if (snap.x) nx = 0;
+          if (snap.y) ny = 0;
+          setSnapped(snap);
+          change = { x: nx, y: ny };
+        } else if (mode === "scale") {
+          const factor = Math.hypot(now.x - b.cx, now.y - b.cy) / Math.max(1, Math.hypot(start.x - b.cx, start.y - b.cy));
+          change = { scale: Math.max(0.05, scale * factor) };
+        } else {
+          const angle = (q: DOMPoint) => (Math.atan2(q.y - b.cy, q.x - b.cx) * 180) / Math.PI;
+          let next = rotation + angle(now) - angle(start);
+          if (m.shiftKey) next = Math.round(next / 15) * 15;
+          change = { rotation: Math.round(next * 10) / 10 };
+        }
+        p.setDraft({ clip: view.clip.id, props: change });
+      },
+      () => {
+        setSnapped({ x: false, y: false });
+        if (change) {
+          // The clip as stored, without the draft, decides between keyframe and fixed value.
+          void run(...commandsFor(view.clip, { props: change }, frame, fps)).finally(() => p.setDraft(null));
+        }
+      },
+    );
+  };
+
+  const pick = (e: React.PointerEvent) => {
+    if (e.button !== 0 || playing) return;
+    const at = point(e);
+    const hits = views.filter((v) => inside(boxOf(project, v), at.x, at.y)).reverse();
+    if (active && hits.some((v) => v.clip.id === active.clip.id)) return transform(e, active, "move");
+    const hit = hits.find((v) => v.media.kind !== "graphic") ?? hits[0];
+    p.select(hit?.clip.id ?? null);
+  };
+
+  const overlayItems: Item[] = OVERLAYS.flatMap((o, i): Item[] => [
+    ...(o.group !== OVERLAYS[i - 1]?.group ? [{ heading: o.group }] : []),
+    { label: o.label, checked: !!p.overlays[o.id], run: () => p.setOverlays({ ...p.overlays, [o.id]: !p.overlays[o.id] }) },
+  ]);
+  const anyOverlay = OVERLAYS.some((o) => p.overlays[o.id]);
+
+  const share = (q: Quality) => (q === "auto" ? Math.min(1, 960 / Math.max(W, H)) : q);
+  const qualityItems: Item[] = (["auto", 1, 0.75, 0.5, 0.33, 0.25] as Quality[]).map((q) => {
+    const [w, h] = previewSize(project, q);
+    const saved = Math.round((1 - share(q) ** 2) * 100);
+    return {
+      label: `${q === "auto" ? "Automatisch" : `${Math.round(q * 100)} %`}  ·  ${w} × ${h}`,
+      keys: saved > 0 ? `${saved} % gespart` : "volle Qualität",
+      checked: p.quality === q,
+      run: () => p.setQuality(q),
+    };
+  });
+
+  const goto = () => {
+    if (typing === null) return;
+    const parts = typing.trim().replace(",", ".").split(":").map(Number);
+    setTyping(null);
+    if (!typing.trim() || parts.some(Number.isNaN)) return;
+    const [f, s, m, h] = parts.length === 4 ? [...parts].reverse() : [0, ...[...parts].reverse()];
+    seek(Math.min(Math.max(0, length - 1), Math.round(((h ?? 0) * 3600 + (m ?? 0) * 60 + (s ?? 0)) * fps) + (f ?? 0)));
+  };
+
+  const r = 6 * unit();
+  const button = (label: string, keys: string, onClick: () => void, icon: React.ReactNode, extra = "") => (
+    <button type="button" className={`icon ${extra}`} data-tip={`${label} (${keys})`} aria-label={label} onClick={onClick}>
+      {icon}
+    </button>
+  );
+
+  return (
+    <section className="preview">
+      <div className="frame" ref={frameBox}>
+        <canvas ref={p.canvas} width={cw} height={ch} />
+        <svg ref={svg} viewBox={`0 0 ${W} ${H}`} className="overlay" onPointerDown={pick}>
+          <Guides W={W} H={H} on={p.overlays} />
+          {snapped.x && <path className="snap" d={`M${W / 2} 0V${H}`} />}
+          {snapped.y && <path className="snap" d={`M0 ${H / 2}H${W}`} />}
+          {box && active && (
+            <g transform={`translate(${box.cx} ${box.cy}) rotate(${box.angle})`} className="handles">
+              <rect x={-box.w / 2} y={-box.h / 2} width={box.w} height={box.h} onPointerDown={(e) => transform(e, active, "move")} />
+              <line x1={0} y1={-box.h / 2} x2={0} y2={-box.h / 2 - r * 4} />
+              <circle className="rotate" cx={0} cy={-box.h / 2 - r * 4} r={r} onPointerDown={(e) => transform(e, active, "rotate")} />
+              {[-1, 1].flatMap((sx) =>
+                [-1, 1].map((sy) => (
+                  <circle key={`${sx}${sy}`} className={sx * sy > 0 ? "corner nwse" : "corner nesw"} cx={(sx * box.w) / 2} cy={(sy * box.h) / 2} r={r} onPointerDown={(e) => transform(e, active, "scale")} />
+                )),
+              )}
+            </g>
+          )}
+        </svg>
+        {p.empty && <p className="empty">Importiere ein Video und ziehe es auf die Timeline, oder bitte Claude darum.</p>}
+        {p.note && <p className="claude-did" key={p.note.id}>Claude: {p.note.text}</p>}
+      </div>
+      <div className="transport">
+        <div className="side">
+          {typing === null ? (
+            <button type="button" className="timecode" data-tip="Zeit eintippen" onClick={() => setTyping(timecode(frame, fps))}>
+              {timecode(frame, fps)} <span>/ {timecode(length, fps)}</span>
+            </button>
+          ) : (
+            <input
+              className="timecode"
+              autoFocus
+              value={typing}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => setTyping(e.target.value)}
+              onBlur={goto}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") goto();
+                if (e.key === "Escape") setTyping(null);
+              }}
+            />
+          )}
+          {playing && p.rate !== 1 && <span className="rate">{p.rate}×</span>}
+        </div>
+        <div className="buttons">
+          {button("Zum Anfang", "Pos1", () => seek(0), <ToStart />)}
+          {button("Voriger Schnitt", "Pfeil hoch", () => p.jumpCut(-1), <CutBack />)}
+          {button("Ein Bild zurück", "Pfeil links", () => seek(frame - 1), <FrameBack />)}
+          {button(playing ? "Pause" : "Abspielen", "Leertaste", p.togglePlay, playing ? <Pause size={18} /> : <Play size={18} />, "play primary")}
+          {button("Ein Bild vor", "Pfeil rechts", () => seek(frame + 1), <FrameNext />)}
+          {button("Nächster Schnitt", "Pfeil runter", () => p.jumpCut(1), <CutNext />)}
+          {button("Zum Ende", "Ende", () => seek(Math.max(0, length - 1)), <ToEnd />)}
+        </div>
+        <div className="side end">
+          {button("Anfang des Bereichs setzen", "I", () => p.setRange("in"), <MarkIn />)}
+          {button("Ende des Bereichs setzen", "O", () => p.setRange("out"), <MarkOut />)}
+          {button(p.loop ? "Wiederholen ausschalten" : "Wiederholen", "Umschalt+L", () => p.setLoop(!p.loop), <Loop />, p.loop ? "on" : "")}
+          <Dropdown className="quality" tip="Auflösung der Vorschau" label={p.quality === "auto" ? "Auto" : `${Math.round(p.quality * 100)} %`}>
+            {(close) => <MenuList items={qualityItems} close={close} />}
+          </Dropdown>
+          <Dropdown className={anyOverlay ? "icon on" : "icon"} tip="Hilfslinien und Ausschnitte" label={<Grid />}>
+            {(close) => <MenuList items={overlayItems} close={close} />}
+          </Dropdown>
+          {button("Vollbild", "F", () => void (document.fullscreenElement ? document.exitFullscreen() : frameBox.current!.requestFullscreen()), <Full />)}
+        </div>
+      </div>
+    </section>
+  );
+}

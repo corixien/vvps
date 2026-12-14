@@ -122,6 +122,8 @@ pub fn inspect(path: &Path, id: String) -> Result<Media, String> {
         full: None,
         error: None,
         revision: 0,
+        peaks: None,
+        strip: None,
     })
 }
 
@@ -204,6 +206,163 @@ pub fn prepare(media: &Media, dir: &Path) -> Result<(String, String), String> {
     }
 }
 
+/// Like `run`, but hands back what ffmpeg wrote to its log.
+fn log(mut command: Command) -> Result<String, String> {
+    let output = command.output().map_err(|e| format!("ffmpeg lässt sich nicht starten: {e}"))?;
+    let text = String::from_utf8_lossy(&output.stderr).into_owned();
+    if output.status.success() {
+        Ok(text)
+    } else {
+        Err(text.lines().last().unwrap_or("ffmpeg").to_string())
+    }
+}
+
+/// Loudest sample of every 20 ms as one byte, for drawing the waveform.
+pub fn peaks(source: &Path, out: &Path) -> Result<(), String> {
+    let mut command = tool("ffmpeg");
+    command.args(["-v", "error", "-i"]).arg(source);
+    command.args(["-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"]);
+    let raw = run(command)?;
+    let peaks: Vec<u8> = raw
+        .chunks(320)
+        .map(|block| {
+            let max = block
+                .chunks_exact(2)
+                .map(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs())
+                .max()
+                .unwrap_or(0);
+            (max >> 7).min(255) as u8
+        })
+        .collect();
+    std::fs::write(out, peaks).map_err(|e| e.to_string())
+}
+
+/// Up to 40 small pictures spread over the video, side by side in one JPEG.
+pub fn strip(source: &Path, duration: f64, out: &Path) -> Result<(), String> {
+    let count = ((duration / 2.0).ceil() as u32).clamp(1, 40);
+    let rate = count as f64 / duration.max(0.1);
+    let mut command = tool("ffmpeg");
+    command.args(["-v", "error", "-y", "-i"]).arg(source);
+    command.args(["-an", "-vf", &format!("fps={rate:.6},scale=96:54:force_original_aspect_ratio=increase,crop=96:54,tile={count}x1")]);
+    command.args(["-frames:v", "1", "-q:v", "6"]).arg(out);
+    run(command).map(|_| ())
+}
+
+/// Writes the picture shown at `time` in full size.
+pub fn extract_frame(source: &str, time: f64, out: &Path) -> Result<(), String> {
+    let mut command = tool("ffmpeg");
+    command.args(["-v", "error", "-y", "-ss", &format!("{:.3}", time.max(0.0)), "-i", source]);
+    command.args(["-frames:v", "1"]).arg(out);
+    run(command).map(|_| ())
+}
+
+/// A copy of `duration` seconds starting at `from` that runs backwards.
+pub fn reverse(source: &str, from: f64, duration: f64, has_audio: bool, out: &Path) -> Result<(), String> {
+    let mut command = tool("ffmpeg");
+    command.args(["-v", "error", "-y", "-ss", &format!("{from:.6}"), "-t", &format!("{duration:.6}"), "-i", source]);
+    command.args(["-vf", "reverse,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17"]);
+    if has_audio {
+        command.args(["-af", "areverse", "-c:a", "aac", "-b:a", "192k"]);
+    }
+    command.arg(out);
+    run(command).map(|_| ())
+}
+
+/// The whole sound of `source` run through `filter`, on the same clock.
+pub fn filtered_audio(source: &str, filter: &str, out: &Path) -> Result<(), String> {
+    let partial = out.with_extension("part.mp4");
+    let mut command = tool("ffmpeg");
+    command.args(["-v", "error", "-y", "-i", source, "-vn", "-af", filter]);
+    command.args(["-ar", "48000", "-ac", "2", "-c:a", "aac", "-b:a", "192k"]).arg(&partial);
+    run(command)?;
+    std::fs::rename(&partial, out).map_err(|e| e.to_string())
+}
+
+fn number_after(line: &str, label: &str) -> Option<f64> {
+    line.split(label).nth(1)?.split_whitespace().next()?.parse().ok()
+}
+
+/// Average loudness in dB of a stretch of the file.
+pub fn mean_volume(source: &str, from: f64, duration: f64) -> Result<f64, String> {
+    let mut command = tool("ffmpeg");
+    command.args(["-hide_banner", "-ss", &format!("{from:.3}"), "-t", &format!("{duration:.3}"), "-i", source]);
+    command.args(["-vn", "-af", "volumedetect", "-f", "null", "-"]);
+    let text = log(command)?;
+    Ok(text.lines().find_map(|l| number_after(l, "mean_volume:")).unwrap_or(-30.0))
+}
+
+/// Quiet stretches, in seconds counted from `from`.
+pub fn silences(source: &str, from: f64, duration: f64, threshold: f64, min: f64) -> Result<Vec<(f64, f64)>, String> {
+    let mut command = tool("ffmpeg");
+    command.args(["-hide_banner", "-ss", &format!("{from:.3}"), "-t", &format!("{duration:.3}"), "-i", source]);
+    command.args(["-vn", "-af", &format!("silencedetect=noise={threshold:.1}dB:d={min:.3}"), "-f", "null", "-"]);
+    Ok(parse_silences(&log(command)?, duration))
+}
+
+fn parse_silences(text: &str, duration: f64) -> Vec<(f64, f64)> {
+    let mut list = Vec::new();
+    let mut start = None;
+    for line in text.lines() {
+        if let Some(t) = number_after(line, "silence_start:") {
+            start = Some(t.max(0.0));
+        } else if let Some(t) = number_after(line, "silence_end:") {
+            list.push((start.take().unwrap_or(0.0), t.min(duration)));
+        }
+    }
+    // Silence that lasts until the end has no end line.
+    list.extend(start.map(|s| (s, duration)));
+    list
+}
+
+/// What happens to the original file when it is imported.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ImportMode {
+    #[default]
+    Keep,
+    Copy,
+    Move,
+}
+
+/// A name in `folder` that is not taken yet.
+pub fn free_name(folder: &Path, name: &str) -> PathBuf {
+    let path = Path::new(name);
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Datei");
+    let extension = path.extension().and_then(|e| e.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
+    let mut out = folder.join(name);
+    let mut n = 2;
+    while out.exists() {
+        out = folder.join(format!("{stem}-{n}{extension}"));
+        n += 1;
+    }
+    out
+}
+
+/// Puts the file into `<dir>/medien` if wanted and says where it now is.
+pub fn bring_in(source: &Path, dir: &Path, mode: ImportMode) -> Result<PathBuf, String> {
+    if mode == ImportMode::Keep || source.starts_with(dir) {
+        return Ok(source.to_path_buf());
+    }
+    let folder = dir.join("medien");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let name = source.file_name().and_then(|n| n.to_str()).ok_or("Dateiname unbekannt")?;
+    let target = free_name(&folder, name);
+    // On the same drive moving is only a rename.
+    if mode == ImportMode::Move && std::fs::rename(source, &target).is_ok() {
+        return Ok(target);
+    }
+    let size = std::fs::metadata(source).map_err(|e| format!("{name}: {e}"))?.len();
+    let copied = std::fs::copy(source, &target).map_err(|e| format!("{name}: {e}"))?;
+    if copied != size {
+        let _ = std::fs::remove_file(&target);
+        return Err(format!("{name}: nur teilweise kopiert"));
+    }
+    if mode == ImportMode::Move {
+        std::fs::remove_file(source).map_err(|e| format!("{name} wurde kopiert, das Original blieb: {e}"))?;
+    }
+    Ok(target)
+}
+
 /// One JPEG of the source at `time`, so Claude can see raw footage.
 pub fn still(path: &str, time: f64, width: u32) -> Result<Vec<u8>, String> {
     let mut command = tool("ffmpeg");
@@ -238,6 +397,27 @@ mod tests {
         .unwrap();
         assert_eq!((probe.width, probe.height, probe.has_audio), (1080, 1920, true));
         assert!(!webview_plays(&probe, "mov"));
+    }
+
+    #[test]
+    fn reads_silences_up_to_the_end() {
+        let log = "[silencedetect] silence_start: 1.5\n[silencedetect] silence_end: 2.25 | silence_duration: 0.75\n[silencedetect] silence_start: 8\n";
+        assert_eq!(parse_silences(log, 10.0), [(1.5, 2.25), (8.0, 10.0)]);
+    }
+
+    #[test]
+    fn importing_can_move_a_file_into_the_project() {
+        let base = std::env::temp_dir().join(format!("vvps-test-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let project = base.join("p");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(base.join("a.txt"), "neu").unwrap();
+        std::fs::create_dir_all(project.join("medien")).unwrap();
+        std::fs::write(project.join("medien/a.txt"), "alt").unwrap();
+        let moved = bring_in(&base.join("a.txt"), &project, ImportMode::Move).unwrap();
+        assert_eq!(moved, project.join("medien").join("a-2.txt"));
+        assert!(!base.join("a.txt").exists());
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

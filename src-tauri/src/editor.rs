@@ -1,21 +1,21 @@
 //! The running editor: one open project, shared by the window and Claude.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::commands::{Command, TRANSITIONS};
-use crate::mcp::Content;
-use crate::model::{Media, MediaKind, Project};
-use crate::store::Store;
-use crate::{audio, describe, graphics, media, project, pty};
+use crate::commands::{apply, Command};
+use crate::export::{self, Options, Plan};
+use crate::model::{Caption, Media, MediaKind, Project, TrackKind};
+use crate::store::{Store, EXTENSION};
+use crate::{audio, captions, graphics, media, project, pty, session, speech};
 
 #[derive(Default)]
 pub struct Ui {
@@ -38,6 +38,17 @@ impl Export {
     }
 }
 
+/// What speech recognition or a download is doing.
+#[derive(Clone, Default, Serialize)]
+pub struct Job {
+    /// "", "running", "done" or "error"
+    pub state: String,
+    /// "install" or "transcribe"
+    pub what: String,
+    pub progress: f64,
+    pub message: String,
+}
+
 type FrameReply = mpsc::Sender<Result<Vec<u8>, String>>;
 
 pub struct Editor {
@@ -46,11 +57,19 @@ pub struct Editor {
     frames: Mutex<HashMap<u64, FrameReply>>,
     next_request: AtomicU64,
     export: Mutex<Export>,
-    /// The project as it was when the export started.
-    exporting: Mutex<Option<Project>>,
+    /// The project and settings as they were when the export started.
+    exporting: Mutex<Option<(Project, Plan)>>,
+    job: Mutex<Job>,
     pub terminal: Mutex<Option<pty::Pty>>,
+    terminal_since: Mutex<Option<SystemTime>>,
+    /// Set for a project made from a description: Claude starts on it.
+    pub brief: AtomicBool,
     /// Videos are converted one after another, the laptop has four cores.
     converting: Mutex<()>,
+    /// Processed sound files that are being written.
+    processing: Mutex<HashSet<PathBuf>>,
+    /// No project had ever been opened, so the window shows the start page.
+    pub first_run: AtomicBool,
     pub port: u16,
     pub token: String,
 }
@@ -73,42 +92,166 @@ impl Editor {
             next_request: AtomicU64::new(1),
             export: Mutex::default(),
             exporting: Mutex::default(),
+            job: Mutex::default(),
             terminal: Mutex::default(),
+            terminal_since: Mutex::default(),
+            brief: AtomicBool::new(false),
             converting: Mutex::default(),
+            processing: Mutex::default(),
+            first_run: AtomicBool::new(false),
             port,
             token,
         }
     }
 }
 
+/// Clips with audio effects and the file holding their processed sound.
+fn processed_clips(store: &Store) -> Vec<(String, String, String, PathBuf)> {
+    let project = &store.project;
+    project
+        .timeline
+        .tracks
+        .iter()
+        .flat_map(|t| &t.clips)
+        .filter_map(|clip| {
+            let chain = audio::effect_chain(clip)?;
+            let media = project.media(&clip.media).filter(|m| m.has_audio)?;
+            let path = audio::processed_path(&store.dir, &media.path, &chain);
+            Some((clip.id.clone(), media.path.clone(), chain, path))
+        })
+        .collect()
+}
+
 pub fn snapshot(app: &AppHandle) -> Value {
     let editor = editor(app);
     let store = lock(&editor.store);
+    let processed: HashMap<String, Option<String>> = processed_clips(&store)
+        .into_iter()
+        .map(|(id, _, _, path)| (id, path.is_file().then(|| path.display().to_string())))
+        .collect();
+    let missing: Vec<&str> = store
+        .project
+        .media
+        .iter()
+        .filter(|m| m.kind != MediaKind::Graphic && !Path::new(&m.path).is_file())
+        .map(|m| m.id.as_str())
+        .collect();
     json!({
         "dir": store.dir.display().to_string(),
+        "file": store.file.display().to_string(),
         "project": store.project,
         "canUndo": store.can_undo(),
         "canRedo": store.can_redo(),
+        "processed": processed,
+        "missing": missing,
     })
 }
 
 /// Tells the window that the project changed.
 pub fn publish(app: &AppHandle) {
+    process_audio(app);
     let _ = app.emit("state", snapshot(app));
+}
+
+/// Writes the processed sound that is still missing, in the background.
+fn process_audio(app: &AppHandle) {
+    let editor = editor(app);
+    let wanted = processed_clips(&lock(&editor.store));
+    for (_, source, chain, path) in wanted {
+        if path.is_file() {
+            let _ = app.asset_protocol_scope().allow_file(&path);
+            continue;
+        }
+        if !lock(&editor.processing).insert(path.clone()) {
+            continue;
+        }
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let editor = self::editor(&app);
+            if let Some(folder) = path.parent() {
+                let _ = std::fs::create_dir_all(folder);
+            }
+            let result = media::filtered_audio(&source, &chain, &path);
+            match result {
+                Ok(()) => {
+                    lock(&editor.processing).remove(&path);
+                    publish(&app);
+                }
+                // Kept in the set, so a broken filter is not retried forever.
+                Err(error) => {
+                    let _ = app.emit("problem", format!("Ton-Effekt: {error}"));
+                }
+            }
+        });
+    }
 }
 
 fn allow_files(app: &AppHandle, media: &Media) {
     let scope = app.asset_protocol_scope();
-    for file in [Some(&media.path), media.preview.as_ref(), media.full.as_ref()].into_iter().flatten() {
+    let files = [Some(&media.path), media.preview.as_ref(), media.full.as_ref(), media.peaks.as_ref(), media.strip.as_ref()];
+    for file in files.into_iter().flatten() {
         let _ = scope.allow_file(file);
     }
 }
 
-fn remember(app: &AppHandle, dir: &Path) {
-    if let Ok(config) = app.path().app_config_dir() {
-        let _ = std::fs::create_dir_all(&config);
-        let _ = std::fs::write(config.join("last.txt"), dir.display().to_string());
+#[derive(Serialize, serde::Deserialize, Clone)]
+pub struct Recent {
+    pub dir: String,
+    pub name: String,
+    /// Seconds since 1970.
+    pub opened: u64,
+}
+
+fn recent_file(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().app_config_dir().ok()?.join("recent.json"))
+}
+
+pub fn recent(app: &AppHandle) -> Vec<Recent> {
+    let list: Vec<Recent> = recent_file(app)
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    list.into_iter().filter(|r| Path::new(&r.dir).is_dir()).collect()
+}
+
+fn write_recent(app: &AppHandle, list: &[Recent]) {
+    let Some(file) = recent_file(app) else { return };
+    if let Some(folder) = file.parent() {
+        let _ = std::fs::create_dir_all(folder);
     }
+    let _ = std::fs::write(file, serde_json::to_string(list).unwrap_or_default());
+}
+
+fn remember(app: &AppHandle, dir: &Path, name: &str) {
+    let dir = dir.display().to_string();
+    let opened = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let mut list = recent(app);
+    list.retain(|r| r.dir != dir);
+    list.insert(0, Recent { dir, name: name.into(), opened });
+    list.truncate(30);
+    write_recent(app, &list);
+}
+
+pub fn forget_recent(app: &AppHandle, dir: &str) {
+    let mut list = recent(app);
+    list.retain(|r| r.dir != dir);
+    write_recent(app, &list);
+}
+
+/// The recent projects with a picture, for the start page.
+pub fn recent_list(app: &AppHandle) -> Value {
+    let list: Vec<Value> = recent(app)
+        .into_iter()
+        .map(|r| {
+            let thumb = Path::new(&r.dir).join(".vvps").join("thumb.jpg");
+            let thumb = thumb.is_file().then(|| {
+                let _ = app.asset_protocol_scope().allow_file(&thumb);
+                thumb.display().to_string()
+            });
+            json!({ "dir": r.dir, "name": r.name, "opened": r.opened, "thumb": thumb })
+        })
+        .collect();
+    json!(list)
 }
 
 pub fn projects_root(app: &AppHandle) -> Result<PathBuf, String> {
@@ -129,25 +272,51 @@ pub fn activate(app: &AppHandle) -> Result<(), String> {
         if graphics::scan(&mut store.project, &dir) {
             store.save()?;
         }
+        let name = store.project.timeline.name.clone();
+        remember(app, &dir, &name);
     }
-    remember(app, &dir);
     for item in media.into_iter().filter(|m| m.kind != MediaKind::Graphic) {
         allow_files(app, &item);
-        let missing = |p: &Option<String>| p.as_ref().is_none_or(|p| !Path::new(p).is_file());
-        if item.error.is_none() && (missing(&item.preview) || missing(&item.full)) {
+        if item.error.is_none() && Path::new(&item.path).is_file() && incomplete(&item) {
             process(app.clone(), dir.clone(), item);
         }
+    }
+    process_audio(app);
+    Ok(())
+}
+
+fn missing(path: &Option<String>) -> bool {
+    path.as_ref().is_none_or(|p| !Path::new(p).is_file())
+}
+
+fn incomplete(item: &Media) -> bool {
+    missing(&item.preview)
+        || missing(&item.full)
+        || (item.has_audio && missing(&item.peaks))
+        || (item.kind == MediaKind::Video && missing(&item.strip))
+}
+
+fn busy(editor: &Editor) -> Result<(), String> {
+    if lock(&editor.export).busy() {
+        return Err("Erst den laufenden Export abwarten".into());
+    }
+    if lock(&editor.job).state == "running" {
+        return Err("Erst die Spracherkennung oder den Download abwarten".into());
     }
     Ok(())
 }
 
-pub fn open_project(app: &AppHandle, dir: &Path) -> Result<(), String> {
-    let next = Store::open(dir)?;
+pub fn open_project(app: &AppHandle, path: &Path) -> Result<(), String> {
     let editor = editor(app);
-    if lock(&editor.export).busy() {
-        return Err("Erst den laufenden Export abwarten".into());
+    {
+        let store = lock(&editor.store);
+        if path == store.dir || path == store.file {
+            return Ok(());
+        }
     }
-    *lock(&editor.terminal) = None;
+    busy(&editor)?;
+    let next = Store::open(path)?;
+    stop_terminal(app);
     *lock(&editor.store) = next;
     *lock(&editor.ui) = Ui::default();
     activate(app)?;
@@ -155,36 +324,84 @@ pub fn open_project(app: &AppHandle, dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Updates one media entry, unless another project was opened meanwhile.
+fn update_media(app: &AppHandle, dir: &Path, id: &str, change: impl FnOnce(&mut Media)) -> bool {
+    let editor = editor(app);
+    {
+        let mut store = lock(&editor.store);
+        if store.dir != dir {
+            return false;
+        }
+        let Some(entry) = store.project.media.iter_mut().find(|m| m.id == id) else { return false };
+        change(entry);
+        allow_files(app, entry);
+        let _ = store.save();
+    }
+    publish(app);
+    true
+}
+
+/// Proxies first, so the clip can be used; waveform and thumbnails follow.
 fn process(app: AppHandle, dir: PathBuf, item: Media) {
     std::thread::spawn(move || {
         let editor = editor(&app);
-        let result = {
-            let _turn = lock(&editor.converting);
-            media::prepare(&item, &dir)
-        };
-        {
-            let mut store = lock(&editor.store);
-            if store.dir != dir {
-                return;
-            }
-            let Some(entry) = store.project.media.iter_mut().find(|m| m.id == item.id) else { return };
-            match result {
+        let _turn = lock(&editor.converting);
+        let preview = if missing(&item.preview) || missing(&item.full) {
+            match media::prepare(&item, &dir) {
                 Ok((preview, full)) => {
-                    entry.preview = Some(preview);
-                    entry.full = Some(full);
+                    let done = preview.clone();
+                    if !update_media(&app, &dir, &item.id, |m| {
+                        m.preview = Some(preview);
+                        m.full = Some(full);
+                    }) {
+                        return;
+                    }
+                    done
                 }
-                Err(error) => entry.error = Some(error),
+                Err(error) => {
+                    update_media(&app, &dir, &item.id, |m| m.error = Some(error));
+                    return;
+                }
             }
-            allow_files(&app, entry);
-            let _ = store.save();
+        } else {
+            item.preview.clone().unwrap_or_default()
+        };
+        let cache = dir.join("proxies");
+        if item.has_audio && missing(&item.peaks) {
+            let file = cache.join(format!("{}.peaks", item.id));
+            if media::peaks(Path::new(&item.path), &file).is_ok() {
+                update_media(&app, &dir, &item.id, |m| m.peaks = Some(file.display().to_string()));
+            }
         }
-        publish(&app);
+        if item.kind == MediaKind::Video && missing(&item.strip) {
+            let file = cache.join(format!("{}-strip.jpg", item.id));
+            if media::strip(Path::new(&preview), item.duration, &file).is_ok() {
+                update_media(&app, &dir, &item.id, |m| m.strip = Some(file.display().to_string()));
+            }
+        }
     });
 }
 
-/// Adds files to the project and returns one line per file.
-pub fn import(app: &AppHandle, paths: &[String]) -> Result<Vec<String>, String> {
+/// Adds a file that already lies where it should stay.
+fn register(app: &AppHandle, path: &Path) -> Result<Media, String> {
     let editor = editor(app);
+    let mut item = media::inspect(path, String::new())?;
+    let dir = {
+        let mut store = lock(&editor.store);
+        item.id = store.project.fresh_id("v");
+        store.project.media.push(item.clone());
+        store.save()?;
+        store.dir.clone()
+    };
+    allow_files(app, &item);
+    process(app.clone(), dir, item.clone());
+    Ok(item)
+}
+
+/// Adds files to the project and returns one line per file.
+pub fn import(app: &AppHandle, paths: &[String], mode: media::ImportMode) -> Result<Vec<String>, String> {
+    let editor = editor(app);
+    let dir = lock(&editor.store).dir.clone();
     let mut said = Vec::new();
     let mut added = 0;
     for path in paths {
@@ -193,19 +410,14 @@ pub fn import(app: &AppHandle, paths: &[String]) -> Result<Vec<String>, String> 
             added += 1;
             continue;
         }
-        match media::inspect(Path::new(path), String::new()) {
-            Ok(mut item) => {
-                let dir = {
-                    let mut store = lock(&editor.store);
-                    item.id = store.project.fresh_id("v");
-                    store.project.media.push(item.clone());
-                    store.save()?;
-                    store.dir.clone()
-                };
-                allow_files(app, &item);
+        // Looked at first, so an unreadable file is never copied or moved.
+        let result = media::inspect(Path::new(path), String::new())
+            .and_then(|_| media::bring_in(Path::new(path), &dir, mode))
+            .and_then(|target| register(app, &target));
+        match result {
+            Ok(item) => {
                 said.push(format!("{}: {} ({:.1}s)", item.name, item.id, item.duration));
                 added += 1;
-                process(app.clone(), dir, item);
             }
             Err(error) => said.push(format!("{path}: {error}")),
         }
@@ -215,6 +427,44 @@ pub fn import(app: &AppHandle, paths: &[String]) -> Result<Vec<String>, String> 
         return Err(said.join("\n"));
     }
     Ok(said)
+}
+
+pub fn relink(app: &AppHandle, id: &str, path: &str) -> Result<(), String> {
+    let editor = editor(app);
+    let found = media::inspect(Path::new(path), id.into())?;
+    let (dir, item) = {
+        let mut store = lock(&editor.store);
+        let entry = store.project.media.iter_mut().find(|m| m.id == id).ok_or("Medium gibt es nicht")?;
+        if entry.kind != found.kind {
+            return Err("die neue Datei ist eine andere Art".into());
+        }
+        *entry = found;
+        let item = entry.clone();
+        store.save()?;
+        (store.dir.clone(), item)
+    };
+    // Old proxies belong to the old file.
+    for suffix in ["-proxy.mp4", "-full.mp4", ".peaks", "-strip.jpg", ".m4a.mp4"] {
+        let _ = std::fs::remove_file(dir.join("proxies").join(format!("{id}{suffix}")));
+    }
+    allow_files(app, &item);
+    process(app.clone(), dir, item);
+    publish(app);
+    Ok(())
+}
+
+pub fn remove_media(app: &AppHandle, id: &str) -> Result<(), String> {
+    {
+        let editor = editor(app);
+        let mut store = lock(&editor.store);
+        if store.project.timeline.tracks.iter().flat_map(|t| &t.clips).any(|c| c.media == id) {
+            return Err("Das Medium liegt noch auf der Timeline".into());
+        }
+        store.project.media.retain(|m| m.id != id);
+        store.save()?;
+    }
+    publish(app);
+    Ok(())
 }
 
 pub fn parse_commands(values: Vec<Value>) -> Result<Vec<Command>, String> {
@@ -246,8 +496,520 @@ pub fn history(app: &AppHandle, redo: bool, steps: u32) -> Result<u32, String> {
     Ok(done)
 }
 
+fn clean_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | '(' | ')'))
+        .take(60)
+        .collect();
+    cleaned.trim_matches([' ', '.']).to_string()
+}
+
+/// Ends Claude and keeps what it wrote.
+fn stop_terminal(app: &AppHandle) {
+    let editor = editor(app);
+    let running = lock(&editor.terminal).take();
+    if running.is_some() {
+        drop(running);
+        follow_session(app);
+    }
+}
+
+/// Renames the project, its file and, if it is named after it, its folder.
+pub fn rename(app: &AppHandle, wanted: &str) -> Result<(), String> {
+    let editor = editor(app);
+    let name = clean_name(wanted);
+    if name.is_empty() {
+        return Err("bitte einen Namen aus Buchstaben oder Zahlen".into());
+    }
+    busy(&editor)?;
+    let _still = editor.converting.try_lock().map_err(|_| "Medien werden noch vorbereitet, gleich noch einmal")?;
+    let (dir, file, old) = {
+        let store = lock(&editor.store);
+        store.save()?;
+        (store.dir.clone(), store.file.clone(), store.project.timeline.name.clone())
+    };
+    if name == old {
+        return Ok(());
+    }
+    let stem = |p: &Path| p.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+    let folder = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+    let rename_folder = folder == old || folder == stem(&file);
+    let new_dir = if rename_folder { dir.with_file_name(&name) } else { dir.clone() };
+    // Only a change of capitals keeps the same folder on Windows.
+    if rename_folder && new_dir.exists() && !folder.eq_ignore_ascii_case(&name) {
+        return Err("einen Ordner mit diesem Namen gibt es schon".into());
+    }
+    let restart = lock(&editor.terminal).is_some();
+    stop_terminal(app);
+    if rename_folder {
+        // Claude and ffmpeg need a moment to let go of the folder.
+        let mut tries = 0;
+        while let Err(error) = std::fs::rename(&dir, &new_dir) {
+            tries += 1;
+            if tries > 20 {
+                if restart {
+                    let _ = app.emit("restart-terminal", ());
+                }
+                return Err(format!("Der Ordner ist gerade in Benutzung: {error}"));
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        session::moved(&dir, &new_dir);
+    }
+    let old_file = new_dir.join(file.file_name().ok_or("keine Projektdatei")?);
+    let new_file = new_dir.join(format!("{name}.{EXTENSION}"));
+    std::fs::rename(&old_file, &new_file).map_err(|e| e.to_string())?;
+    lock(&editor.store).moved_to(new_dir, new_file, &name)?;
+    forget_recent(app, &dir.display().to_string());
+    activate(app)?;
+    // The window starts a new terminal by itself, the project file is another one now.
+    publish(app);
+    Ok(())
+}
+
+/// Creates a project; with a description Claude sets it up.
+pub fn new_project(app: &AppHandle, name: &str, brief: &str, files: &[String], mode: media::ImportMode) -> Result<(), String> {
+    busy(&editor(app))?;
+    let root = projects_root(app)?;
+    let mut name = clean_name(name);
+    if name.is_empty() {
+        // The first words of the description make a usable name.
+        name = clean_name(&brief.split_whitespace().take(4).collect::<Vec<_>>().join(" ")).replace('.', "");
+    }
+    if name.is_empty() {
+        name = "Neues Video".into();
+    }
+    let mut dir = root.join(&name);
+    let mut n = 2;
+    while dir.exists() {
+        dir = root.join(format!("{name} {n}"));
+        n += 1;
+    }
+    // Written before the window hears of the project: it starts Claude right away.
+    let brief = brief.trim();
+    if !brief.is_empty() {
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let text = format!(
+            "# Auftrag\n\n{brief}\n\nDie mitgegebenen Dateien stehen als Medien im Projekt ({} Stück, siehe get_project).\n",
+            files.len()
+        );
+        std::fs::write(dir.join("AUFTRAG.md"), text).map_err(|e| e.to_string())?;
+        editor(app).brief.store(true, Ordering::SeqCst);
+    }
+    if let Err(error) = open_project(app, &dir) {
+        editor(app).brief.store(false, Ordering::SeqCst);
+        return Err(error);
+    }
+    if !files.is_empty() {
+        import(app, files, mode)?;
+    }
+    Ok(())
+}
+
+/// Starts Claude in the project folder, continuing the project's conversation.
+pub fn start_terminal(app: &AppHandle, session_tag: u32, cols: u16, rows: u16, auto_allow: bool) -> Result<(), String> {
+    let editor = editor(app);
+    stop_terminal(app);
+    let (dir, known) = {
+        let store = lock(&editor.store);
+        (store.dir.clone(), store.project.claude_session.clone())
+    };
+    project::prepare(&dir, editor.port, &editor.token)?;
+    let resume = known.as_deref().is_some_and(|id| session::restore(&dir, id));
+    let id = match known {
+        Some(id) => id,
+        None => {
+            let id = session::new_id()?;
+            let mut store = lock(&editor.store);
+            store.project.claude_session = Some(id.clone());
+            store.save()?;
+            id
+        }
+    };
+    let brief = editor.brief.swap(false, Ordering::SeqCst);
+    *lock(&editor.terminal_since) = Some(SystemTime::now());
+    let launch = pty::Launch { session: id, resume, auto_allow, brief };
+    let terminal = pty::Pty::claude(app.clone(), &dir, session_tag, cols, rows, &launch)?;
+    *lock(&editor.terminal) = Some(terminal);
+    Ok(())
+}
+
+/// Notes which conversation belongs to the project and copies it into the folder.
+pub fn follow_session(app: &AppHandle) {
+    let editor = editor(app);
+    let Some(since) = *lock(&editor.terminal_since) else { return };
+    let mut store = lock(&editor.store);
+    let dir = store.dir.clone();
+    if let Some(newest) = session::newest_since(&dir, since) {
+        if store.project.claude_session.as_deref() != Some(&newest) {
+            store.project.claude_session = Some(newest);
+            let _ = store.save();
+        }
+    }
+    if let Some(id) = &store.project.claude_session {
+        session::back_up(&dir, id);
+    }
+}
+
+fn set_job(app: &AppHandle, change: impl FnOnce(&mut Job)) {
+    let status = {
+        let editor = editor(app);
+        let mut job = lock(&editor.job);
+        change(&mut job);
+        job.clone()
+    };
+    let _ = app.emit("job", status);
+}
+
+pub fn job(app: &AppHandle) -> Job {
+    lock(&editor(app).job).clone()
+}
+
+/// Runs speech recognition or a download in the background.
+fn start_job(app: &AppHandle, what: &str, work: impl FnOnce(&AppHandle) -> Result<String, String> + Send + 'static) -> Result<(), String> {
+    {
+        let editor = editor(app);
+        let mut job = lock(&editor.job);
+        if job.state == "running" {
+            return Err("es läuft schon eine Spracherkennung oder ein Download".into());
+        }
+        *job = Job { state: "running".into(), what: what.into(), ..Job::default() };
+    }
+    set_job(app, |_| {});
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let result = work(&app);
+        set_job(&app, |job| match result {
+            Ok(message) => {
+                job.state = "done".into();
+                job.progress = 1.0;
+                job.message = message;
+            }
+            Err(message) => {
+                job.state = "error".into();
+                job.message = message;
+            }
+        });
+    });
+    Ok(())
+}
+
+pub fn speech_install(app: &AppHandle, items: Vec<String>) -> Result<(), String> {
+    start_job(app, "install", move |app| {
+        let count = items.len() as f64;
+        for (i, item) in items.iter().enumerate() {
+            speech::install(item, &|p| set_job(app, |j| j.progress = (i as f64 + p) / count))?;
+        }
+        Ok("Spracherkennung ist bereit".into())
+    })
+}
+
+/// Sources with sound on one track, or on every audible track.
+fn speech_sources(project: &Project, track: Option<&str>) -> Result<Vec<Media>, String> {
+    if let Some(id) = track {
+        if !project.timeline.tracks.iter().any(|t| t.id == id) {
+            return Err(format!("Spur {id} gibt es nicht"));
+        }
+    }
+    let mut ids: Vec<&str> = Vec::new();
+    for t in project.timeline.tracks.iter().filter(|t| track.map_or(!t.muted, |id| t.id == id)) {
+        for clip in t.clips.iter().filter(|c| c.volume > 0.0 || c.keys.contains_key("volume")) {
+            if !ids.contains(&clip.media.as_str()) {
+                ids.push(&clip.media);
+            }
+        }
+    }
+    let found: Vec<Media> = ids.into_iter().filter_map(|id| project.media(id)).filter(|m| m.has_audio).cloned().collect();
+    if found.is_empty() {
+        return Err("auf dieser Spur liegt nichts mit Ton".into());
+    }
+    Ok(found)
+}
+
+pub fn transcribe(app: &AppHandle, track: Option<String>, model: &str, language: String, vocabulary: String) -> Result<(), String> {
+    let editor = editor(app);
+    let model = speech::installed(model)?;
+    let (dir, sources) = {
+        let store = lock(&editor.store);
+        (store.dir.clone(), speech_sources(&store.project, track.as_deref())?)
+    };
+    start_job(app, "transcribe", move |app| {
+        let editor = self::editor(app);
+        let count = sources.len() as f64;
+        let mut total = 0;
+        for (i, source) in sources.iter().enumerate() {
+            set_job(app, |j| j.message = source.name.clone());
+            let level = (media::mean_volume(&source.path, 0.0, source.duration)? - 14.0).clamp(-55.0, -24.0);
+            let quiet = media::silences(&source.path, 0.0, source.duration, level, 0.35)?;
+            let words = speech::transcribe(&source.path, &dir.join(".vvps").join("speech"), model, &language, &vocabulary, &quiet, &|p| {
+                set_job(app, |j| j.progress = (i as f64 + p) / count)
+            })?;
+            let lines = captions::lines(&words);
+            total += lines.len();
+            let mut store = lock(&editor.store);
+            if store.dir != dir {
+                return Err("das Projekt wurde gewechselt".into());
+            }
+            store.change(|project| {
+                project.timeline.captions.retain(|c| c.media != source.id);
+                for (start, end, text, words) in lines {
+                    let id = project.fresh_id("s");
+                    project.timeline.captions.push(Caption { id, media: source.id.clone(), start, end, text, words });
+                }
+                project.timeline.caption_style.visible = true;
+                Ok(())
+            })?;
+            drop(store);
+            publish(app);
+        }
+        Ok(format!("{total} Untertitel"))
+    })
+}
+
+#[derive(Serialize, Clone, Copy, Debug)]
+pub struct Range {
+    pub from: f64,
+    pub to: f64,
+}
+
+/// Silences on one track, in timeline seconds.
+fn silent_ranges(project: &Project, track: &str, min: f64, threshold: Option<f64>) -> Result<Vec<Range>, String> {
+    let fps = project.timeline.fps;
+    let secs = |f: u32| f as f64 / fps as f64;
+    let track = project.timeline.tracks.iter().find(|t| t.id == track).ok_or_else(|| format!("Spur {track} gibt es nicht"))?;
+    let mut levels: HashMap<&str, f64> = HashMap::new();
+    let mut ranges: Vec<Range> = Vec::new();
+    let mut heard = false;
+    for clip in &track.clips {
+        let Some(source) = project.media(&clip.media).filter(|m| m.has_audio) else { continue };
+        heard = true;
+        let span = clip.source_span(clip.duration, fps);
+        let level = match threshold {
+            Some(t) => t,
+            None => match levels.get(source.id.as_str()) {
+                Some(l) => *l,
+                None => {
+                    // Quiet is relative to how loud this recording is.
+                    let l = (media::mean_volume(&source.path, 0.0, source.duration)? - 14.0).clamp(-55.0, -24.0);
+                    levels.insert(&source.id, l);
+                    l
+                }
+            },
+        };
+        for (a, b) in media::silences(&source.path, clip.offset, span, level, min)? {
+            let from = secs(clip.start + clip.frame_of_source(a, fps));
+            let to = secs(clip.start + clip.frame_of_source(b, fps).min(clip.duration));
+            match ranges.last_mut() {
+                // A silence that runs across a cut is one pause.
+                Some(last) if from - last.to < 0.02 => last.to = to,
+                _ => ranges.push(Range { from, to }),
+            }
+        }
+    }
+    if !heard {
+        return Err("auf dieser Spur liegt nichts mit Ton".into());
+    }
+    Ok(ranges)
+}
+
+/// Pauses worth cutting: `pad` seconds of quiet stay on both sides.
+pub fn find_pauses(app: &AppHandle, track: &str, min: f64, pad: f64, threshold: Option<f64>) -> Result<Vec<Range>, String> {
+    let project = lock(&editor(app).store).project.clone();
+    let min = min.clamp(0.1, 10.0);
+    let pad = pad.clamp(0.0, 2.0);
+    Ok(silent_ranges(&project, track, min, threshold)?
+        .into_iter()
+        .map(|r| Range { from: r.from + pad, to: r.to - pad })
+        .filter(|r| r.to - r.from >= 0.1)
+        .collect())
+}
+
+/// Writes volume keyframes so the music steps back while someone speaks.
+pub fn duck(app: &AppHandle, music: &str, voice: &str, level: f64) -> Result<String, String> {
+    let editor = editor(app);
+    let project = lock(&editor.store).project.clone();
+    let fps = project.timeline.fps;
+    let secs = |f: u32| f as f64 / fps as f64;
+    let voices = project.timeline.tracks.iter().find(|t| t.id == voice).ok_or("die Sprachspur gibt es nicht")?;
+    let quiet = silent_ranges(&project, voice, 0.5, None)?;
+    // Speech is what remains of the voice clips when the silences are taken out.
+    let mut speech: Vec<Range> = Vec::new();
+    for clip in &voices.clips {
+        let (mut at, end) = (secs(clip.start), secs(clip.end()));
+        let begin = at;
+        for q in quiet.iter().filter(|q| q.to > begin && q.from < end) {
+            if q.from - at > 0.15 {
+                speech.push(Range { from: at, to: q.from });
+            }
+            at = q.to;
+        }
+        if end - at > 0.15 {
+            speech.push(Range { from: at, to: end });
+        }
+    }
+    let mut merged: Vec<Range> = Vec::new();
+    for s in speech {
+        match merged.last_mut() {
+            Some(last) if s.from - last.to < 1.2 => last.to = s.to,
+            _ => merged.push(s),
+        }
+    }
+    let target = project.timeline.tracks.iter().find(|t| t.id == music).ok_or("die Musikspur gibt es nicht")?;
+    let level = level.clamp(0.0, 1.0);
+    let mut commands = Vec::new();
+    for clip in &target.clips {
+        let (start, end) = (secs(clip.start), secs(clip.end()));
+        let base = if clip.volume > 0.0 { clip.volume } else { 1.0 };
+        let mut keys: Vec<(f64, f64)> = Vec::new();
+        for s in merged.iter().filter(|s| s.to + 0.5 > start && s.from - 0.3 < end) {
+            for (t, v) in [(s.from - 0.3, base), (s.from, base * level), (s.to, base * level), (s.to + 0.5, base)] {
+                keys.push(((t - start).clamp(0.0, end - start), v));
+            }
+        }
+        keys.dedup_by(|b, a| (a.0 - b.0).abs() < 1e-3);
+        if !keys.is_empty() {
+            commands.push(json!({
+                "cmd": "set_keys", "clip": clip.id, "prop": "volume",
+                "keys": keys.iter().map(|(at, value)| json!({"at": at, "value": value, "ease": "linear"})).collect::<Vec<_>>()
+            }));
+        }
+    }
+    if commands.is_empty() {
+        return Err("auf der Musikspur liegt während der Sprache nichts".into());
+    }
+    let count = commands.len();
+    run(app, commands)?;
+    Ok(format!("Musik in {count} Clip(s) wird bei Sprache auf {:.0} % leiser", level * 100.0))
+}
+
+fn clip_and_source(app: &AppHandle, clip: &str) -> Result<(PathBuf, String, crate::model::Clip, Media, u32), String> {
+    let editor = editor(app);
+    let store = lock(&editor.store);
+    let p = &store.project;
+    let (track, found) = p
+        .timeline
+        .tracks
+        .iter()
+        .find_map(|t| t.clips.iter().find(|c| c.id == clip).map(|c| (t, c)))
+        .ok_or_else(|| format!("Clip {clip} gibt es nicht"))?;
+    if track.locked {
+        return Err(format!("Spur {} ist gesperrt", track.id));
+    }
+    let source = p.media(&found.media).ok_or("Medium fehlt")?.clone();
+    Ok((store.dir.clone(), track.id.clone(), found.clone(), source, p.timeline.fps))
+}
+
+/// Holds the picture shown at `at` for `seconds`, pushing the rest back.
+pub fn freeze_frame(app: &AppHandle, clip: &str, at: f64, seconds: f64) -> Result<String, String> {
+    let (dir, track, found, source, fps) = clip_and_source(app, clip)?;
+    if source.kind != MediaKind::Video {
+        return Err("Standbild geht nur bei Videos".into());
+    }
+    let frame = (at * fps as f64).round() as u32;
+    if frame < found.start || frame >= found.end() {
+        return Err("die Abspielposition liegt nicht im Clip".into());
+    }
+    let folder = dir.join("medien");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let file = media::free_name(&folder, "Standbild.png");
+    let time = found.offset + found.source_span(frame - found.start, fps);
+    media::extract_frame(&source.path, time, &file)?;
+    let still = register(app, &file)?;
+    let at = frame as f64 / fps as f64;
+    {
+        let editor = editor(app);
+        let mut store = lock(&editor.store);
+        store.change(|project| {
+            if frame > found.start {
+                apply(project, Command::Split { at, clip: Some(found.id.clone()) })?;
+            }
+            apply(
+                project,
+                Command::AddClip {
+                    media: still.id.clone(),
+                    track: Some(track.clone()),
+                    at: Some(at),
+                    offset: None,
+                    duration: Some(seconds.clamp(0.1, 60.0)),
+                    insert: true,
+                    params: None,
+                },
+            )
+        })?;
+    }
+    publish(app);
+    Ok(format!("Standbild bei {at:.2}s eingefügt"))
+}
+
+/// Replaces a clip's material with a copy that runs backwards.
+pub fn reverse_clip(app: &AppHandle, clip: &str) -> Result<String, String> {
+    let (dir, _, found, source, fps) = clip_and_source(app, clip)?;
+    if !matches!(source.kind, MediaKind::Video | MediaKind::Audio) {
+        return Err("rückwärts geht nur bei Video und Ton".into());
+    }
+    let span = found.source_span(found.duration, fps);
+    if span > 90.0 {
+        return Err("rückwärts höchstens 90 Sekunden am Stück, bitte vorher teilen".into());
+    }
+    let folder = dir.join("medien");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let video = source.kind == MediaKind::Video;
+    let stem = Path::new(&source.name).file_stem().and_then(|s| s.to_str()).unwrap_or("Clip");
+    let file = media::free_name(&folder, &format!("{stem} rückwärts.{}", if video { "mp4" } else { "m4a" }));
+    if video {
+        media::reverse(&source.path, found.offset, span, source.has_audio, &file)?;
+    } else {
+        media::filtered_audio(&source.path, &format!("atrim=start={:.6}:duration={span:.6},asetpts=PTS-STARTPTS,areverse", found.offset), &file)?;
+    }
+    let item = register(app, &file)?;
+    {
+        let editor = editor(app);
+        let mut store = lock(&editor.store);
+        store.change(|project| {
+            for c in project.timeline.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| c.id == found.id) {
+                c.media = item.id.clone();
+                c.offset = 0.0;
+            }
+            Ok(())
+        })?;
+    }
+    publish(app);
+    Ok(format!("Clip {clip} läuft jetzt rückwärts"))
+}
+
+/// Copies a look into the project and returns the name to store on the effect.
+pub fn import_lut(app: &AppHandle, path: &str) -> Result<String, String> {
+    let source = Path::new(path);
+    if !source.extension().is_some_and(|e| e.eq_ignore_ascii_case("cube")) {
+        return Err("Looks sind .cube-Dateien".into());
+    }
+    let dir = lock(&editor(app).store).dir.clone();
+    let target = media::bring_in(source, &dir.join("looks"), media::ImportMode::Keep)?;
+    let folder = dir.join("looks");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let name = target.file_name().and_then(|n| n.to_str()).ok_or("Dateiname unbekannt")?.to_string();
+    if target.parent() != Some(folder.as_path()) {
+        std::fs::copy(source, folder.join(&name)).map_err(|e| e.to_string())?;
+    }
+    Ok(name)
+}
+
+pub fn read_lut(app: &AppHandle, name: &str) -> Result<String, String> {
+    if name.is_empty() || name.contains(['/', '\\', ':']) || !name.to_ascii_lowercase().ends_with(".cube") {
+        return Err("unbekannter Look".into());
+    }
+    let dir = lock(&editor(app).store).dir.clone();
+    std::fs::read_to_string(dir.join("looks").join(name)).map_err(|e| format!("Look {name}: {e}"))
+}
+
+pub fn save_thumbnail(app: &AppHandle, bytes: &[u8]) -> Result<(), String> {
+    let dir = lock(&editor(app).store).dir.clone();
+    std::fs::write(dir.join(".vvps").join("thumb.jpg"), bytes).map_err(|e| e.to_string())
+}
+
 /// Asks the window for something only it can do (rendering) and waits.
-fn ask_window(app: &AppHandle, event: &str, mut payload: Value) -> Result<Vec<u8>, String> {
+pub fn ask_window(app: &AppHandle, event: &str, mut payload: Value) -> Result<Vec<u8>, String> {
     let editor = editor(app);
     let id = editor.next_request.fetch_add(1, Ordering::Relaxed);
     let (send, receive) = mpsc::channel();
@@ -259,10 +1021,6 @@ fn ask_window(app: &AppHandle, event: &str, mut payload: Value) -> Result<Vec<u8
     result.map_err(|_| "das Editorfenster hat nicht geantwortet".to_string())?
 }
 
-fn frame(app: &AppHandle, time: f64) -> Result<Vec<u8>, String> {
-    ask_window(app, "frame-request", json!({ "time": time }))
-}
-
 pub fn graphic_source(app: &AppHandle, id: &str) -> Result<String, String> {
     let editor = editor(app);
     let dir = lock(&editor.store).dir.clone();
@@ -270,21 +1028,8 @@ pub fn graphic_source(app: &AppHandle, id: &str) -> Result<String, String> {
     std::fs::read_to_string(graphics::file(&dir, name)?).map_err(|e| format!("Grafik {name}: {e}"))
 }
 
-fn list_graphics(app: &AppHandle) -> Vec<String> {
-    let media: Vec<Media> = lock(&editor(app).store).project.media.clone();
-    media
-        .iter()
-        .filter(|m| m.kind == MediaKind::Graphic)
-        .map(|m| {
-            let info = ask_window(app, "graphic-info", json!({ "media": m.id }))
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-            format!("{} {}", m.id, info.unwrap_or_else(|e| format!("FEHLER: {e}")))
-        })
-        .collect()
-}
-
 /// Makes the window load the graphic again.
-fn reload_graphic(app: &AppHandle) -> Result<(), String> {
+pub fn reload_graphic(app: &AppHandle) -> Result<(), String> {
     {
         let editor = editor(app);
         let mut store = lock(&editor.store);
@@ -295,36 +1040,6 @@ fn reload_graphic(app: &AppHandle) -> Result<(), String> {
     }
     publish(app);
     Ok(())
-}
-
-/// Writes a graphic and draws it once. A broken one is not kept.
-fn save_graphic(app: &AppHandle, name: &str, code: &str) -> Result<Vec<Content>, String> {
-    if code.len() > 200_000 {
-        return Err("Grafik ist zu groß".into());
-    }
-    let dir = lock(&editor(app).store).dir.clone();
-    let path = graphics::file(&dir, name)?;
-    let previous = std::fs::read_to_string(&path).ok();
-    std::fs::write(&path, code).map_err(|e| e.to_string())?;
-    let id = graphics::id(name);
-    reload_graphic(app)?;
-    match ask_window(app, "graphic-check", json!({ "media": id })) {
-        Ok(picture) => Ok(vec![
-            Content::Text(format!("Gespeichert als {id}. So sieht sie nach 2 Sekunden aus:")),
-            Content::Jpeg(picture),
-        ]),
-        Err(error) => {
-            match previous {
-                Some(code) => std::fs::write(&path, code).map_err(|e| e.to_string())?,
-                None => {
-                    let _ = std::fs::remove_file(&path);
-                    lock(&editor(app).store).project.media.retain(|m| m.id != id);
-                }
-            }
-            reload_graphic(app)?;
-            Err(format!("Nicht gespeichert: {error}"))
-        }
-    }
 }
 
 pub fn answer_frame(app: &AppHandle, id: u64, result: Result<Vec<u8>, String>) {
@@ -351,53 +1066,41 @@ fn render_file(dir: &Path) -> PathBuf {
     dir.join(".vvps").join("render.mp4")
 }
 
-/// Letters, digits, spaces, `-` and `_` only, so the name cannot leave the folder.
-fn file_name(wanted: &str) -> String {
-    let cleaned: String = wanted
-        .trim_end_matches(".mp4")
-        .chars()
-        .map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') { c } else { '-' })
-        .collect();
-    let cleaned = cleaned.trim_matches([' ', '-']);
-    if cleaned.is_empty() { "video".into() } else { cleaned.chars().take(80).collect() }
-}
-
-/// Starts rendering; the window sends the picture, then ffmpeg adds the sound.
-pub fn export(app: &AppHandle, name: Option<String>) -> Result<String, String> {
+/// Starts an export; the window sends the picture, then ffmpeg does the rest.
+pub fn export(app: &AppHandle, options: Options) -> Result<String, String> {
     let editor = editor(app);
     let (dir, project) = {
         let store = lock(&editor.store);
         (store.dir.clone(), store.project.clone())
     };
-    if project.length() == 0 {
-        return Err("die Timeline ist leer".into());
-    }
-    if project.media.iter().any(|m| m.full.is_none() && m.error.is_none()) {
+    let plan = export::plan(&project, options)?;
+    if project.media.iter().any(|m| m.kind != MediaKind::Graphic && m.full.is_none() && m.error.is_none()) {
         return Err("Medien werden noch vorbereitet, gleich noch einmal versuchen".into());
     }
     if lock(&editor.export).busy() {
         return Err("es läuft schon ein Export".into());
     }
-    let folder = dir.join("exports");
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let base = file_name(name.as_deref().unwrap_or(&project.timeline.name));
-    let mut out = folder.join(format!("{base}.mp4"));
-    let mut n = 2;
-    while out.exists() {
-        out = folder.join(format!("{base}-{n}.mp4"));
-        n += 1;
-    }
+    let out = export::target(&dir, &plan, &project.timeline.name)?;
     let _ = std::fs::remove_file(render_file(&dir));
-    *lock(&editor.exporting) = Some(project);
     let path = out.display().to_string();
+    let picture = plan.options.format.has_picture();
+    *lock(&editor.exporting) = Some((project, plan.clone()));
     set_export(app, |e| {
         *e = Export { state: "rendering".into(), path: path.clone(), ..Export::default() };
     });
-    app.emit("export-request", ()).map_err(|e| e.to_string())?;
+    if picture {
+        app.emit("export-request", plan).map_err(|e| e.to_string())?;
+    } else {
+        export_finish(app, None);
+    }
     Ok(path)
 }
 
 pub fn export_chunk(app: &AppHandle, position: u64, bytes: &[u8]) -> Result<(), String> {
+    // A cancelled export tells the window to stop by refusing its data.
+    if export_status(app).state != "rendering" {
+        return Err("Export abgebrochen".into());
+    }
     let dir = lock(&editor(app).store).dir.clone();
     let mut file = std::fs::OpenOptions::new()
         .create(true)
@@ -409,8 +1112,18 @@ pub fn export_chunk(app: &AppHandle, position: u64, bytes: &[u8]) -> Result<(), 
     file.write_all(bytes).map_err(|e| e.to_string())
 }
 
-pub fn export_progress(app: &AppHandle, progress: f64) {
+pub fn export_progress(app: &AppHandle, progress: f64) -> Result<(), String> {
+    if export_status(app).state != "rendering" {
+        return Err("Export abgebrochen".into());
+    }
     set_export(app, |e| e.progress = progress);
+    Ok(())
+}
+
+pub fn export_cancel(app: &AppHandle) {
+    if export_status(app).state == "rendering" {
+        set_export(app, |e| *e = Export::default());
+    }
 }
 
 pub fn export_finish(app: &AppHandle, error: Option<String>) {
@@ -426,14 +1139,25 @@ pub fn export_finish(app: &AppHandle, error: Option<String>) {
         set_export(app, |e| fail(e, message));
         return;
     }
-    let Some(project) = lock(&editor.exporting).take() else { return };
+    let Some((project, plan)) = lock(&editor.exporting).take() else { return };
     let dir = lock(&editor.store).dir.clone();
     set_export(app, |e| e.state = "mixing".into());
     let app = app.clone();
     std::thread::spawn(move || {
         let picture = render_file(&dir);
         let out = PathBuf::from(export_status(&app).path);
-        let result = audio::mux(&project, &picture, &out);
+        // Sound effects that are not rendered yet have to be before mixing.
+        let processed = project.timeline.tracks.iter().flat_map(|t| &t.clips).try_for_each(|clip| {
+            let Some(chain) = audio::effect_chain(clip) else { return Ok(()) };
+            let Some(source) = project.media(&clip.media).filter(|m| m.has_audio) else { return Ok(()) };
+            let path = audio::processed_path(&dir, &source.path, &chain);
+            if path.is_file() {
+                return Ok(());
+            }
+            std::fs::create_dir_all(dir.join("proxies")).map_err(|e| e.to_string())?;
+            media::filtered_audio(&source.path, &chain, &path)
+        });
+        let result = processed.and_then(|()| export::assemble(&project, &dir, &plan, &picture, &out));
         let _ = std::fs::remove_file(picture);
         set_export(&app, |e| match result {
             Ok(()) => {
@@ -445,115 +1169,16 @@ pub fn export_finish(app: &AppHandle, error: Option<String>) {
     });
 }
 
-/// The tools Claude calls through MCP.
-pub fn tool(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, String> {
-    let text = |t: String| Ok(vec![Content::Text(t)]);
-    let times = || -> Result<Vec<f64>, String> {
-        let list: Vec<f64> = serde_json::from_value(args["times"].clone())
-            .map_err(|_| "times: Liste von Sekunden".to_string())?;
-        if list.is_empty() || list.len() > 8 {
-            return Err("times: 1 bis 8 Zeitpunkte".into());
-        }
-        Ok(list)
-    };
-    let steps = || args["steps"].as_u64().unwrap_or(1).clamp(1, 200) as u32;
-    let editor = editor(app);
-    match name {
-        "get_project" => {
-            let mut state = describe::describe(&lock(&editor.store).project);
-            let ui = lock(&editor.ui);
-            state["playhead"] = json!(ui.playhead);
-            state["selected"] = json!(ui.selected);
-            text(state.to_string())
-        }
-        "edit" => {
-            let commands: Vec<Value> = match &args["commands"] {
-                Value::Array(list) => list.clone(),
-                // Some models send the list as a string.
-                Value::String(s) => serde_json::from_str(s).map_err(|e| format!("commands: {e}"))?,
-                _ => return Err("commands: Liste von Befehlen".into()),
-            };
-            let _ = app.emit("claude-start", ());
-            let said = run(app, commands)?;
-            let _ = app.emit("claude-did", &said);
-            text(said.join("\n"))
-        }
-        "import_media" => {
-            let paths: Vec<String> =
-                serde_json::from_value(args["paths"].clone()).map_err(|e| format!("paths: {e}"))?;
-            text(import(app, &paths)?.join("\n"))
-        }
-        "view_media" => {
-            let id = args["media"].as_str().unwrap_or_default();
-            let item = lock(&editor.store)
-                .project
-                .media
-                .iter()
-                .find(|m| m.id == id)
-                .cloned()
-                .ok_or_else(|| format!("Medium {id} gibt es nicht"))?;
-            let mut content = Vec::new();
-            for time in times()? {
-                content.push(Content::Text(format!("{} bei {time:.2}s", item.name)));
-                content.push(Content::Jpeg(media::still(&item.path, time, 640)?));
-            }
-            Ok(content)
-        }
-        "view_frames" => {
-            let mut content = Vec::new();
-            for time in times()? {
-                content.push(Content::Text(format!("Timeline bei {time:.2}s")));
-                content.push(Content::Jpeg(frame(app, time)?));
-            }
-            Ok(content)
-        }
-        "list_graphics" => text(list_graphics(app).join("\n")),
-        "save_graphic" => save_graphic(
-            app,
-            args["name"].as_str().unwrap_or_default(),
-            args["code"].as_str().ok_or("code: JavaScript der Grafik")?,
-        ),
-        "seek" => {
-            let time = args["time"].as_f64().ok_or("time: Sekunden")?.max(0.0);
-            app.emit("seek", time).map_err(|e| e.to_string())?;
-            text(format!("Abspielposition bei {time:.2}s"))
-        }
-        "list_transitions" => text(
-            TRANSITIONS
-                .iter()
-                .map(|t| format!("{} – {} ({}, {}s)", t.id, t.name, t.group, t.duration))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ),
-        "undo" => {
-            let _ = app.emit("claude-start", ());
-            text(format!("{} Schritt(e) zurückgenommen", history(app, false, steps())?))
-        }
-        "redo" => {
-            let _ = app.emit("claude-start", ());
-            text(format!("{} Schritt(e) wiederhergestellt", history(app, true, steps())?))
-        }
-        "export" => {
-            let path = export(app, args["name"].as_str().map(str::to_string))?;
-            text(format!("Export gestartet: {path}"))
-        }
-        "export_status" => {
-            let status = export_status(app);
-            text(serde_json::to_string(&status).map_err(|e| e.to_string())?)
-        }
-        other => Err(format!("unbekanntes Werkzeug {other}")),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::file_name;
-
-    #[test]
-    fn export_names_stay_in_the_folder() {
-        assert_eq!(file_name("Mein Film.mp4"), "Mein Film");
-        assert_eq!(file_name("..\\..\\x"), "x");
-        assert_eq!(file_name("///"), "video");
-        assert_eq!(file_name("Übung 1"), "Übung 1");
-    }
+/// The kind of track, for tools that pick one by default.
+pub fn default_voice_track(project: &Project) -> Option<String> {
+    let has_sound = |id: &str| project.media(id).is_some_and(|m| m.has_audio);
+    let tracks = &project.timeline.tracks;
+    // Video tracks from the bottom up, then audio tracks from the top down.
+    tracks
+        .iter()
+        .filter(|t| t.kind == TrackKind::Video)
+        .rev()
+        .chain(tracks.iter().filter(|t| t.kind == TrackKind::Audio))
+        .find(|t| !t.muted && t.clips.iter().any(|c| c.volume > 0.0 && has_sound(&c.media)))
+        .map(|t| t.id.clone())
 }

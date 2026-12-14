@@ -17,6 +17,8 @@ const media: Media = {
   full: "v.mp4",
   error: null,
   revision: 0,
+  peaks: null,
+  strip: null,
 };
 
 const clip = (id: string, start: number, extra: Partial<Clip> = {}): Clip => ({
@@ -35,11 +37,19 @@ const clip = (id: string, start: number, extra: Partial<Clip> = {}): Clip => ({
   brightness: 0,
   contrast: 1,
   saturation: 1,
+  cropLeft: 0,
+  cropTop: 0,
+  cropRight: 0,
+  cropBottom: 0,
+  pan: 0,
+  blend: "normal",
   fit: "cover",
   fadeIn: 0,
   fadeOut: 0,
   transition: null,
   params: {},
+  keys: {},
+  effects: [],
   ...extra,
 });
 
@@ -49,10 +59,14 @@ const project = (v1: Clip[], v2: Clip[] = []): Project => ({
   height: 1080,
   fps: 30,
   markers: [],
+  captions: [],
+  captionStyle: { look: "box", size: 54, y: 0.86, accent: "#5b8fce", visible: true },
+  markIn: null,
+  markOut: null,
   media: [media],
   tracks: [
-    { id: "V2", kind: "video", muted: false, hidden: false, clips: v2 },
-    { id: "V1", kind: "video", muted: false, hidden: false, clips: v1 },
+    { id: "V2", kind: "video", name: "", muted: false, hidden: false, locked: false, volume: 1, clips: v2 },
+    { id: "V1", kind: "video", name: "", muted: false, hidden: false, locked: false, volume: 1, clips: v1 },
   ],
 });
 

@@ -1,6 +1,8 @@
 /** Which clips are seen and heard at a moment. Pure, shared by preview and export. */
-import { clipEnd, type Clip, type Media, type Project, type Track } from "../types";
+import { clipEnd, type Blend, type Clip, type Media, type Project, type Track } from "../types";
 import type { Look } from "./compositor";
+import { effectInfo, hasPicture, toFx, type Fx } from "./effects";
+import { propAt, sourceSpan, valueAt } from "./keyframes";
 
 export interface View {
   clip: Clip;
@@ -10,6 +12,8 @@ export interface View {
   /** Seconds the clip lasts, counted from the source start. Graphics animate by it. */
   duration: number;
   look: Look;
+  effects: Fx[];
+  blend: Blend;
 }
 
 export type Layer =
@@ -21,13 +25,14 @@ export interface Sound {
   media: Media;
   time: number;
   volume: number;
+  pan: number;
 }
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 export function sourceTime(clip: Clip, media: Media, frame: number, fps: number): number {
-  const time = clip.offset + ((frame - clip.start) / fps) * clip.speed;
   if (media.kind === "image") return 0;
+  const time = clip.offset + sourceSpan(clip, frame - clip.start, fps);
   // Drawn by code, so there is no end of the material.
   if (media.kind === "graphic") return Math.max(0, time);
   return clamp(time, 0, Math.max(0, media.duration - 1 / fps));
@@ -42,14 +47,31 @@ export function fadeAt(clip: Clip, frame: number): number {
 }
 
 function view(clip: Clip, media: Media, frame: number, fps: number): View {
-  const { fit, scale, x, y, rotation, brightness, contrast, saturation } = clip;
-  const alpha = clip.opacity * fadeAt(clip, clamp(frame, clip.start, clipEnd(clip)));
+  const local = clamp(frame - clip.start, 0, clip.duration);
+  const at = (prop: string) => propAt(clip, prop, local);
+  const look: Look = {
+    fit: clip.fit,
+    scale: at("scale"),
+    x: at("x"),
+    y: at("y"),
+    rotation: at("rotation"),
+    brightness: at("brightness"),
+    contrast: at("contrast"),
+    saturation: at("saturation"),
+    crop: [at("cropLeft"), at("cropTop"), at("cropRight"), at("cropBottom")],
+    alpha: at("opacity") * fadeAt(clip, clip.start + local),
+  };
+  const effects = clip.effects
+    .filter((e) => e.on && hasPicture(e.kind))
+    .map((e) => toFx(e.kind, e.params, (key, base) => valueAt(clip.keys[`fx:${e.id}.${key}`], local, base)));
   return {
     clip,
     media,
     time: sourceTime(clip, media, frame, fps),
-    duration: clip.offset + (clip.duration / fps) * clip.speed,
-    look: { fit, scale, x, y, rotation, brightness, contrast, saturation, alpha },
+    duration: clip.offset + sourceSpan(clip, clip.duration, fps),
+    look,
+    effects,
+    blend: clip.blend,
   };
 }
 
@@ -106,14 +128,20 @@ export function soundsAt(project: Project, frame: number): Sound[] {
   const media = mediaMap(project);
   return project.tracks
     .filter((t) => !t.muted)
-    .flatMap((t) => t.clips)
-    .flatMap((clip) => {
-      const found = media.get(clip.media);
-      if (!found?.hasAudio || frame < clip.start || frame >= clipEnd(clip)) return [];
-      const volume = clip.volume * fadeAt(clip, frame);
-      return [{ clip, media: found, time: sourceTime(clip, found, frame, project.fps), volume }];
-    });
+    .flatMap((track) =>
+      track.clips.flatMap((clip) => {
+        const found = media.get(clip.media);
+        if (!found?.hasAudio || frame < clip.start || frame >= clipEnd(clip)) return [];
+        const local = frame - clip.start;
+        const volume = propAt(clip, "volume", local) * fadeAt(clip, frame) * track.volume;
+        const time = sourceTime(clip, found, frame, project.fps);
+        return [{ clip, media: found, time, volume, pan: propAt(clip, "pan", local) }];
+      }),
+    );
 }
+
+/** Whether any audio effect of the clip is switched on. */
+export const hasAudioEffects = (clip: Clip) => clip.effects.some((e) => e.on && effectInfo(e.kind).group === "ton");
 
 /** `00:01:23:07` */
 export function timecode(frame: number, fps: number): string {

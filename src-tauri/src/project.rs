@@ -20,15 +20,31 @@ fn write(path: &Path, content: &str) -> Result<(), String> {
     std::fs::write(path, content).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// How Claude talks inside the editor. Rewritten on every start.
+const STYLE: &str = "Du arbeitest als Cutter im Videoeditor VVPS. Der Mensch sieht jede Änderung live. \
+Antworte auf Deutsch und sehr knapp: nach einer Aktion ein bis zwei kurze Sätze (was geändert wurde, \
+wo man es sieht). Keine Zwischenberichte, keine Aufzählung deiner Schritte, keine Zusammenfassung am \
+Ende, keine ungefragten Vorschläge. Rückfragen nur, wenn du ohne Antwort nicht weiterkommst, und dann kurz.\n";
+
+/// The instructions of the first version. A file that still reads like this was
+/// never touched and can safely be replaced.
+const FIRST_INSTRUCTIONS: &str = include_str!("../templates/CLAUDE.v1.md");
+
+fn untouched(path: &Path, old: &str) -> bool {
+    let clean = |t: &str| t.replace("\r\n", "\n");
+    std::fs::read_to_string(path).is_ok_and(|now| clean(&now) == clean(old))
+}
+
 /// Instructions and skills are only created, so the user's own edits survive.
 /// The MCP address changes with every start and is always rewritten.
 pub fn prepare(dir: &Path, port: u16, token: &str) -> Result<(), String> {
     for (name, content) in FILES {
         let path = dir.join(name);
-        if !path.exists() {
+        if !path.exists() || (name == "CLAUDE.md" && untouched(&path, FIRST_INSTRUCTIONS)) {
             write(&path, content)?;
         }
     }
+    write(&dir.join(".vvps/stil.md"), STYLE)?;
     let config = json!({
         "mcpServers": {
             "vvps": {
@@ -39,4 +55,23 @@ pub fn prepare(dir: &Path, port: u16, token: &str) -> Result<(), String> {
         }
     });
     write(&dir.join(".vvps/mcp.json"), &config.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replaces_only_untouched_instructions() {
+        let dir = std::env::temp_dir().join(format!("vvps-instructions-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".vvps")).unwrap();
+        let file = dir.join("CLAUDE.md");
+        std::fs::write(&file, FIRST_INSTRUCTIONS).unwrap();
+        prepare(&dir, 1, "t").unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("set_keys"));
+        std::fs::write(&file, "mein eigener Text").unwrap();
+        prepare(&dir, 1, "t").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mein eigener Text");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

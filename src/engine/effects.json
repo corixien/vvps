@@ -1,0 +1,34 @@
+[
+  {"kind":"blur","name":"Weichzeichnen","group":"bild","params":[{"key":"radius","label":"Stärke","min":0,"max":80,"default":12}]},
+  {"kind":"sharpen","name":"Schärfen","group":"bild","params":[{"key":"amount","label":"Stärke","min":0,"max":3,"default":0.8}]},
+  {"kind":"vignette","name":"Vignette","group":"bild","params":[{"key":"amount","label":"Stärke","min":0,"max":1,"default":0.55},{"key":"size","label":"Größe","min":0,"max":1,"default":0.5},{"key":"softness","label":"Weichheit","min":0.05,"max":1,"default":0.5}]},
+  {"kind":"mono","name":"Schwarzweiß","group":"bild","params":[{"key":"amount","label":"Stärke","min":0,"max":1,"default":1}]},
+  {"kind":"sepia","name":"Sepia","group":"bild","params":[{"key":"amount","label":"Stärke","min":0,"max":1,"default":1}]},
+  {"kind":"glow","name":"Glühen","group":"bild","params":[{"key":"amount","label":"Stärke","min":0,"max":2,"default":0.7},{"key":"threshold","label":"Ab Helligkeit","min":0,"max":1,"default":0.6},{"key":"radius","label":"Weite","min":2,"max":80,"default":24}]},
+  {"kind":"pixelate","name":"Verpixeln","group":"bild","params":[{"key":"size","label":"Blockgröße","min":1,"max":120,"default":24}]},
+  {"kind":"mirror","name":"Spiegeln","group":"bild","params":[{"key":"direction","label":"Richtung","default":0,"choices":["Waagerecht","Senkrecht","Beides"]}]},
+  {"kind":"shake","name":"Wackeln","group":"bild","params":[{"key":"amount","label":"Stärke","min":0,"max":60,"default":14},{"key":"speed","label":"Tempo","min":1,"max":30,"default":12}]},
+  {"kind":"rgbshift","name":"Farbsäume","group":"bild","params":[{"key":"amount","label":"Stärke","min":0,"max":40,"default":6}]},
+  {"kind":"grain","name":"Filmkorn","group":"bild","params":[{"key":"amount","label":"Stärke","min":0,"max":1,"default":0.25}]},
+  {"kind":"invert","name":"Umkehren","group":"bild","params":[{"key":"amount","label":"Stärke","min":0,"max":1,"default":1}]},
+  {"kind":"posterize","name":"Poster","group":"bild","params":[{"key":"levels","label":"Stufen","min":2,"max":16,"default":5}]},
+  {"kind":"frame","name":"Rahmen und Schatten","group":"bild","params":[{"key":"radius","label":"Rundung","min":0,"max":200,"default":28},{"key":"border","label":"Rahmen","min":0,"max":60,"default":6},{"key":"color","label":"Rahmenfarbe","default":"#ffffff"},{"key":"shadow","label":"Schatten","min":0,"max":1,"default":0.4}]},
+  {"kind":"backdrop","name":"Weicher Hintergrund","group":"bild","params":[{"key":"blur","label":"Unschärfe","min":0,"max":80,"default":40},{"key":"dim","label":"Abdunkeln","min":0,"max":1,"default":0.35}]},
+
+  {"kind":"chromakey","name":"Greenscreen","group":"maske","params":[{"key":"color","label":"Farbe","default":"#00c040"},{"key":"tolerance","label":"Toleranz","min":0,"max":1,"default":0.35},{"key":"softness","label":"Weiche Kante","min":0,"max":0.6,"default":0.1},{"key":"spill","label":"Farbschein weg","min":0,"max":1,"default":0.6}]},
+  {"kind":"lumakey","name":"Helligkeit freistellen","group":"maske","params":[{"key":"threshold","label":"Schwelle","min":0,"max":1,"default":0.2},{"key":"softness","label":"Weiche Kante","min":0,"max":0.6,"default":0.1},{"key":"direction","label":"Entfernen","default":0,"choices":["Dunkles","Helles"]}]},
+  {"kind":"mask","name":"Maske","group":"maske","params":[{"key":"shape","label":"Form","default":0,"choices":["Rechteck","Ellipse"]},{"key":"x","label":"Mitte X","min":0,"max":1,"default":0.5},{"key":"y","label":"Mitte Y","min":0,"max":1,"default":0.5},{"key":"width","label":"Breite","min":0,"max":2,"default":0.5},{"key":"height","label":"Höhe","min":0,"max":2,"default":0.5},{"key":"rotation","label":"Drehung","min":-180,"max":180,"default":0},{"key":"feather","label":"Weiche Kante","min":0,"max":0.5,"default":0.03},{"key":"invert","label":"Wirkung","default":0,"choices":["Innen zeigen","Innen ausschneiden"]}]},
+
+  {"kind":"temperature","name":"Weißabgleich","group":"farbe","params":[{"key":"temperature","label":"Wärme","min":-1,"max":1,"default":0},{"key":"tint","label":"Magenta","min":-1,"max":1,"default":0},{"key":"exposure","label":"Belichtung","min":-2,"max":2,"default":0},{"key":"vibrance","label":"Dynamik","min":-1,"max":1,"default":0}]},
+  {"kind":"wheels","name":"Farbräder","group":"farbe","params":[{"key":"lift","label":"Tiefen","default":"#808080"},{"key":"gamma","label":"Mitten","default":"#808080"},{"key":"gain","label":"Lichter","default":"#808080"},{"key":"liftLevel","label":"Tiefen heller","min":-0.5,"max":0.5,"default":0},{"key":"gammaLevel","label":"Mitten heller","min":-0.5,"max":0.5,"default":0},{"key":"gainLevel","label":"Lichter heller","min":-0.5,"max":0.5,"default":0}]},
+  {"kind":"curves","name":"Kurven","group":"farbe","params":[{"key":"blacks","label":"Schwarz","min":0,"max":1,"default":0},{"key":"shadows","label":"Schatten","min":0,"max":1,"default":0.25},{"key":"mids","label":"Mitten","min":0,"max":1,"default":0.5},{"key":"highlights","label":"Lichter","min":0,"max":1,"default":0.75},{"key":"whites","label":"Weiß","min":0,"max":1,"default":1}]},
+  {"kind":"lut","name":"Look laden (LUT)","group":"farbe","params":[{"key":"file","label":"Datei (.cube)","default":"","file":true},{"key":"amount","label":"Stärke","min":0,"max":1,"default":1}]},
+
+  {"kind":"denoise","name":"Rauschen entfernen","group":"ton","params":[{"key":"amount","label":"Stärke","min":1,"max":40,"default":12}]},
+  {"kind":"equalizer","name":"Equalizer","group":"ton","params":[{"key":"bass","label":"Tiefen","min":-20,"max":20,"default":0},{"key":"mid","label":"Mitten","min":-20,"max":20,"default":0},{"key":"treble","label":"Höhen","min":-20,"max":20,"default":0}]},
+  {"kind":"compressor","name":"Kompressor","group":"ton","params":[{"key":"threshold","label":"Ab Pegel (dB)","min":-50,"max":0,"default":-18},{"key":"ratio","label":"Verhältnis","min":1,"max":20,"default":3},{"key":"gain","label":"Anheben (dB)","min":0,"max":24,"default":4}]},
+  {"kind":"voice","name":"Stimme verbessern","group":"ton","params":[{"key":"amount","label":"Stärke","min":0,"max":1,"default":0.7}]},
+  {"kind":"lowcut","name":"Tiefen-/Höhenfilter","group":"ton","params":[{"key":"low","label":"Unten weg (Hz)","min":0,"max":1000,"default":80},{"key":"high","label":"Oben weg (Hz)","min":1000,"max":20000,"default":20000}]},
+  {"kind":"echo","name":"Echo","group":"ton","params":[{"key":"delay","label":"Abstand (ms)","min":20,"max":1000,"default":180},{"key":"decay","label":"Stärke","min":0,"max":0.9,"default":0.35}]},
+  {"kind":"loudness","name":"Lautheit angleichen","group":"ton","params":[{"key":"target","label":"Ziel (LUFS)","min":-30,"max":-8,"default":-16}]}
+]

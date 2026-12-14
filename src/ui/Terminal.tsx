@@ -1,11 +1,13 @@
 /** Claude Code, running in the folder of the open project. */
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as Xterm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import { fail } from "../core";
+import { contextMenu } from "./Popups";
 
 /** Always dark: Claude Code's own colours are made for a dark terminal. */
 const colors = {
@@ -19,8 +21,14 @@ let sessions = 0;
 
 export function Terminal({ autoAllow }: { autoAllow: boolean }) {
   const host = useRef<HTMLDivElement>(null);
+  const xterm = useRef<Xterm | null>(null);
   const [run, setRun] = useState(0);
   const [ended, setEnded] = useState(false);
+
+  useEffect(() => {
+    const off = listen("restart-terminal", () => setRun((n) => n + 1));
+    return () => void off.then((f) => f());
+  }, []);
 
   useEffect(() => {
     setEnded(false);
@@ -32,6 +40,7 @@ export function Terminal({ autoAllow }: { autoAllow: boolean }) {
       cursorBlink: true,
       theme: colors,
     });
+    xterm.current = term;
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host.current!);
@@ -39,7 +48,7 @@ export function Terminal({ autoAllow }: { autoAllow: boolean }) {
     term.attachCustomKeyEventHandler((e) => {
       // Ctrl+C copies when something is selected, otherwise it goes to Claude.
       if (e.type === "keydown" && e.ctrlKey && e.key === "c" && term.hasSelection()) {
-        void navigator.clipboard.writeText(term.getSelection());
+        void writeText(term.getSelection()).catch(fail);
         term.clearSelection();
         return false;
       }
@@ -78,11 +87,30 @@ export function Terminal({ autoAllow }: { autoAllow: boolean }) {
     };
   }, [run, autoAllow]);
 
+  const menu = (e: React.MouseEvent) => {
+    const term = xterm.current!;
+    contextMenu(e, [
+      { label: "Kopieren", keys: "Strg+C", disabled: !term.hasSelection(), run: () => void writeText(term.getSelection()).catch(fail) },
+      {
+        label: "Einfügen",
+        keys: "Strg+V",
+        run: () =>
+          void readText().then((text) => {
+            if (text) term.paste(text);
+            term.focus();
+          }, () => {}),
+      },
+      { label: "Alles auswählen", run: () => term.selectAll() },
+      "line",
+      { label: "Claude neu starten", run: () => setRun(run + 1) },
+    ]);
+  };
+
   return (
-    <div className="terminal">
+    <div className="terminal" onContextMenu={menu}>
       <div className="screen" ref={host} />
       {ended && (
-        <button className="primary restart" onClick={() => setRun(run + 1)}>
+        <button type="button" className="primary restart" onClick={() => setRun(run + 1)}>
           Claude neu starten
         </button>
       )}

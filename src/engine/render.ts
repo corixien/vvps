@@ -9,15 +9,16 @@ import {
   Input,
   Mp4OutputFormat,
   Output,
-  QUALITY_HIGH,
   StreamTarget,
   UrlSource,
   VideoSampleSink,
   type VideoSample,
 } from "mediabunny";
-import { projectLength, type Media, type Project } from "../types";
+import type { ExportPlan, Media, Project } from "../types";
+import { drawCaption, shownCaptions, type Shown } from "./captions";
 import { Compositor, type DrawLayer, type Picture, type Source } from "./compositor";
 import { graphicFor } from "./graphics";
+import { loadLuts } from "./luts";
 import { layersAt, viewsOf, type Layer, type View } from "./timeline";
 
 type Quality = "full" | "preview";
@@ -46,17 +47,44 @@ async function openImage(media: Media): Promise<Picture> {
   return { image, width: image.naturalWidth, height: image.naturalHeight };
 }
 
+/** Draws subtitles into their own picture, to lie on top of everything. */
+class Captions {
+  private list: Shown[];
+  private canvas: OffscreenCanvas;
+
+  constructor(
+    private project: Project,
+    width: number,
+    height: number,
+  ) {
+    this.list = shownCaptions(project);
+    this.canvas = new OffscreenCanvas(width, height);
+  }
+
+  layer(time: number): DrawLayer[] {
+    const found = this.list.filter((c) => c.from <= time && time < c.to).pop();
+    if (!found) return [];
+    const { width, height } = this.canvas;
+    drawCaption(this.canvas.getContext("2d")!, found, this.project.captionStyle, time);
+    const look = { fit: "contain" as const, scale: 1, x: 0, y: 0, rotation: 0, brightness: 0, contrast: 1, saturation: 1, crop: [0, 0, 0, 0] as [number, number, number, number], alpha: 1 };
+    return [{ kind: "clip", source: { picture: { image: this.canvas, width, height }, look } }];
+  }
+}
+
 /** Turns layers into drawable layers, then closes the decoded frames. */
 async function draw(
   compositor: Compositor,
   layers: Layer[],
+  time: number,
   picture: (view: View) => Promise<Picture | null>,
+  captions: Captions | null,
 ) {
+  await Promise.all(loadLuts(layers));
   const pictures = new Map<View, Picture | null>();
   for (const view of layers.flatMap(viewsOf)) pictures.set(view, await picture(view));
   const source = (view: View | null): Source | null => {
     const found = view && pictures.get(view);
-    return view && found ? { picture: found, look: view.look } : null;
+    return view && found ? { picture: found, look: view.look, effects: view.effects, blend: view.blend } : null;
   };
   const drawn: DrawLayer[] = layers.flatMap((layer): DrawLayer[] => {
     if (layer.kind === "transition") {
@@ -66,7 +94,7 @@ async function draw(
     const s = source(layer.view);
     return s ? [{ kind: "clip", source: s }] : [];
   });
-  compositor.render(drawn);
+  compositor.render([...drawn, ...(captions?.layer(time) ?? [])], time);
   for (const found of pictures.values()) {
     if (found?.image instanceof VideoFrame || found?.image instanceof ImageBitmap) found.image.close();
   }
@@ -85,26 +113,43 @@ function toPicture(sample: VideoSample | null): Picture | null {
   return { image: frame, width: frame.displayWidth, height: frame.displayHeight };
 }
 
+// All stills share one canvas: every new one would cost a WebGL context, and
+// after about sixteen the browser takes away the one of the preview.
+let still: { canvas: OffscreenCanvas; compositor: Compositor } | null = null;
+let waiting: Promise<unknown> = Promise.resolve();
+
 /** One frame of the timeline as JPEG, at most `size` pixels on the long side. */
-export async function renderStill(project: Project, seconds: number, size = 960): Promise<Blob> {
+export function renderStill(project: Project, seconds: number, size = 960): Promise<Blob> {
+  // One after the other, so nobody draws over a picture that is being read.
+  const next = waiting.then(() => drawStill(project, seconds, size));
+  waiting = next.catch(() => {});
+  return next;
+}
+
+async function drawStill(project: Project, seconds: number, size: number): Promise<Blob> {
   const factor = Math.min(1, size / Math.max(project.width, project.height));
-  const canvas = new OffscreenCanvas(
-    Math.round(project.width * factor),
-    Math.round(project.height * factor),
-  );
+  if (!still) {
+    const fresh = new OffscreenCanvas(2, 2);
+    still = { canvas: fresh, compositor: new Compositor(fresh) };
+  }
+  const { canvas, compositor } = still;
+  canvas.width = Math.round(project.width * factor);
+  canvas.height = Math.round(project.height * factor);
   const videos = new Map<string, Video>();
+  const captions = project.captionStyle.visible ? new Captions(project, canvas.width, canvas.height) : null;
+  const picture = async (view: View) => {
+    if (view.media.kind === "image") return openImage(view.media);
+    if (view.media.kind === "graphic") return drawGraphic(view, canvas.width, canvas.height);
+    let video = videos.get(view.media.id);
+    if (!video) {
+      video = await openVideo(view.media, size > 960 ? "full" : "preview");
+      videos.set(view.media.id, video);
+    }
+    return toPicture(await video.sink.getSample(video.first + view.time));
+  };
   try {
-    await draw(new Compositor(canvas), layersAt(project, seconds * project.fps), async (view) => {
-      if (view.media.kind === "image") return openImage(view.media);
-      if (view.media.kind === "graphic") return drawGraphic(view, canvas.width, canvas.height);
-      let video = videos.get(view.media.id);
-      if (!video) {
-        video = await openVideo(view.media, "preview");
-        videos.set(view.media.id, video);
-      }
-      return toPicture(await video.sink.getSample(video.first + view.time));
-    });
-    return await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 });
+    await draw(compositor, layersAt(project, seconds * project.fps), seconds, picture, captions);
+    return await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
   } finally {
     for (const video of videos.values()) video.input.dispose();
   }
@@ -113,18 +158,22 @@ export async function renderStill(project: Project, seconds: number, size = 960)
 /** Renders the silent picture as MP4 and hands it over in chunks. */
 export async function renderVideo(
   project: Project,
+  plan: ExportPlan,
   write: (position: number, data: Uint8Array) => Promise<void>,
-  progress: (done: number) => void,
+  progress: (done: number) => Promise<void>,
 ) {
-  const fps = project.fps;
-  const frames = projectLength(project);
-  const canvas = new OffscreenCanvas(project.width, project.height);
+  const fps = plan.fps;
+  const frames = Math.max(1, Math.round((plan.to - plan.from) * fps));
+  const canvas = new OffscreenCanvas(plan.renderWidth, plan.renderHeight);
   const compositor = new Compositor(canvas);
+  const captions = plan.burnCaptions ? new Captions(project, canvas.width, canvas.height) : null;
+  // Position on the timeline of the n-th exported frame, in timeline frames.
+  const at = (n: number) => (plan.from + n / fps) * project.fps + 1e-6;
 
   // Ask each clip's decoder for all its frames at once: it then decodes in one pass.
   const times = new Map<string, { media: Media; list: number[] }>();
-  for (let frame = 0; frame < frames; frame++) {
-    for (const view of layersAt(project, frame).flatMap(viewsOf)) {
+  for (let n = 0; n < frames; n++) {
+    for (const view of layersAt(project, at(n)).flatMap(viewsOf)) {
       if (view.media.kind !== "video") continue;
       let entry = times.get(view.clip.id);
       if (!entry) times.set(view.clip.id, (entry = { media: view.media, list: [] }));
@@ -171,20 +220,24 @@ export async function renderVideo(
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target });
   const source = new CanvasSource(canvas, {
     codec: "avc",
-    bitrate: QUALITY_HIGH,
+    bitrate: plan.bitrate,
     hardwareAcceleration: "prefer-hardware",
   });
   output.addVideoTrack(source, { frameRate: fps });
   try {
     await output.start();
-    for (let frame = 0; frame < frames; frame++) {
-      await draw(compositor, layersAt(project, frame), picture);
-      await source.add(frame / fps, 1 / fps);
-      if (frame % 10 === 0) progress(frame / frames);
+    for (let n = 0; n < frames; n++) {
+      await draw(compositor, layersAt(project, at(n)), plan.from + n / fps, picture, captions);
+      await source.add(n / fps, 1 / fps);
+      if (n % 10 === 0) await progress(n / frames);
     }
     await output.finalize();
+  } catch (error) {
+    await output.cancel().catch(() => {});
+    throw error;
   } finally {
     for (const id of [...streams.keys()]) await close(id);
+    compositor.dispose();
   }
 }
 

@@ -7,6 +7,17 @@ use base64::Engine;
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use tauri::{AppHandle, Emitter};
 
+/// How Claude is started.
+pub struct Launch {
+    /// The conversation that belongs to the project.
+    pub session: String,
+    /// Continue it instead of beginning it.
+    pub resume: bool,
+    pub auto_allow: bool,
+    /// A new project with a description: Claude reads it and begins.
+    pub brief: bool,
+}
+
 pub struct Pty {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
@@ -25,13 +36,20 @@ impl Pty {
         session: u32,
         cols: u16,
         rows: u16,
-        auto_allow: bool,
+        launch: &Launch,
     ) -> Result<Self, String> {
         let pair = native_pty_system().openpty(size(cols, rows)).map_err(|e| e.to_string())?;
         // Through cmd so that the npm installed claude.cmd is found on PATH.
         let mut command = CommandBuilder::new("cmd.exe");
-        command.args(["/d", "/c", "claude", "--mcp-config", ".vvps\\mcp.json"]);
-        if auto_allow {
+        command.args(["/d", "/c", "claude"]);
+        // A fixed sentence: the description itself stays in a file, out of the command line.
+        if launch.brief {
+            command.arg("Lies AUFTRAG.md und richte das Projekt dafür ein.");
+        }
+        command.args([if launch.resume { "--resume" } else { "--session-id" }, &launch.session]);
+        command.args(["--append-system-prompt-file", ".vvps\\stil.md"]);
+        command.args(["--mcp-config", ".vvps\\mcp.json"]);
+        if launch.auto_allow {
             command.args(["--allowedTools", "mcp__vvps"]);
         }
         command.cwd(dir);

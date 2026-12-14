@@ -1,16 +1,29 @@
 /** Live preview: one media element per clip near the playhead, drawn by the compositor. */
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { clipEnd, type Clip, type Media, type Project } from "../types";
+import { drawCaption, shownCaptions, wordAt, type Shown } from "./captions";
 import type { Compositor, DrawLayer, Picture, Source } from "./compositor";
 import { graphicFor } from "./graphics";
-import { layersAt, soundsAt, sourceTime, viewsOf, type View } from "./timeline";
+import { sourceSpan, speedAt } from "./keyframes";
+import { loadLuts } from "./luts";
+import { hasAudioEffects, layersAt, soundsAt, sourceTime, viewsOf, type View } from "./timeline";
+
+export interface Show {
+  playing: boolean;
+  /** Processed sound of clips with audio effects. */
+  processed: Record<string, string | null>;
+  /** Decode the originals instead of the small proxies. */
+  full: boolean;
+  /** Playback speed of the preview. */
+  rate: number;
+}
 
 interface Element {
   media: HTMLVideoElement | HTMLAudioElement | HTMLImageElement;
   src: string;
+  gain?: GainNode;
+  pan?: StereoPannerNode;
 }
-
-const fileOf = (media: Media) => media.preview;
 
 /** The latest frame of a graphic clip; the next one is drawn in the background. */
 interface Drawing {
@@ -19,13 +32,18 @@ interface Drawing {
   busy: boolean;
 }
 
+const plain = { fit: "contain" as const, scale: 1, x: 0, y: 0, rotation: 0, brightness: 0, contrast: 1, saturation: 1, crop: [0, 0, 0, 0] as [number, number, number, number], alpha: 1 };
+
 export class Player {
   private elements = new Map<string, Element>();
   private waitingSince = 0;
   private drawings = new Map<string, Drawing>();
+  private audio: AudioContext | null = null;
+  private caption: { key: string; canvas: OffscreenCanvas } | null = null;
+  private captions: { of: Project; list: Shown[] } | null = null;
 
   constructor(
-    private compositor: Compositor,
+    readonly compositor: Compositor,
     private report: (error: unknown) => void,
   ) {}
 
@@ -56,19 +74,14 @@ export class Player {
     return image && { image, width: image.width, height: image.height };
   }
 
-  private element(clip: Clip, media: Media): Element | null {
-    const file = fileOf(media);
-    if (!file) return null;
-    // Stills are shared, moving media needs its own playhead per clip.
-    const key = media.kind === "image" ? `image:${media.id}` : clip.id;
+  private element(key: string, file: string, tag: "video" | "audio" | "img"): Element {
     let entry = this.elements.get(key);
     if (entry && entry.src !== file) {
       this.drop(key);
       entry = undefined;
     }
     if (!entry) {
-      const el =
-        media.kind === "image" ? new Image() : document.createElement(media.kind === "video" ? "video" : "audio");
+      const el = tag === "img" ? new Image() : document.createElement(tag);
       el.crossOrigin = "anonymous";
       el.src = convertFileSrc(file);
       if (!(el instanceof HTMLImageElement)) {
@@ -82,76 +95,128 @@ export class Player {
   }
 
   private drop(key: string) {
-    const el = this.elements.get(key)?.media;
+    const entry = this.elements.get(key);
+    const el = entry?.media;
     if (el && !(el instanceof HTMLImageElement)) {
       el.pause();
       el.removeAttribute("src");
       el.load();
     }
+    entry?.gain?.disconnect();
+    entry?.pan?.disconnect();
     this.elements.delete(key);
   }
 
-  private picture(view: View): Picture | null {
-    const el = this.element(view.clip, view.media)?.media;
-    if (el instanceof HTMLImageElement) {
-      return el.complete && el.naturalWidth ? { image: el, width: el.naturalWidth, height: el.naturalHeight } : null;
+  /** Volume above 100 % and left/right need WebAudio. */
+  private level(entry: Element, volume: number, pan: number) {
+    const el = entry.media as HTMLMediaElement;
+    if (!entry.gain) {
+      if (!this.audio) {
+        el.muted = !volume;
+        el.volume = Math.min(1, volume);
+        return;
+      }
+      entry.gain = this.audio.createGain();
+      entry.pan = this.audio.createStereoPanner();
+      this.audio.createMediaElementSource(el).connect(entry.gain).connect(entry.pan).connect(this.audio.destination);
     }
-    if (el instanceof HTMLVideoElement) {
-      return el.readyState >= 2 ? { image: el, width: el.videoWidth, height: el.videoHeight } : null;
+    el.muted = false;
+    el.volume = 1;
+    entry.gain.gain.value = volume;
+    entry.pan!.pan.value = Math.min(1, Math.max(-1, pan));
+  }
+
+  private sync(entry: Element, clip: Clip, media: Media, frame: number, fps: number, running: boolean, target: number, rate: number) {
+    const el = entry.media;
+    if (el instanceof HTMLImageElement) return;
+    const speed = speedAt(clip, Math.max(0, frame - clip.start)) * rate;
+    el.playbackRate = Math.min(16, Math.max(0.0625, speed));
+    // In a transition without spare material the frame is held instead of played.
+    const raw = clip.offset + sourceSpan(clip, frame - clip.start, fps);
+    if (running && raw >= 0 && raw < media.duration) {
+      if (el.paused) {
+        el.currentTime = target;
+        void el.play().catch(() => {});
+      } else if (!el.seeking && Math.abs(el.currentTime - target) > 0.2 * Math.max(1, speed)) {
+        el.currentTime = target;
+      }
+    } else {
+      if (!el.paused) el.pause();
+      if (!el.seeking && Math.abs(el.currentTime - target) > 0.5 / fps) el.currentTime = target;
     }
-    return null;
+  }
+
+  private captionLayer(project: Project, frame: number): DrawLayer | null {
+    const style = project.captionStyle;
+    if (!style.visible || !project.captions.length) return null;
+    if (this.captions?.of !== project) this.captions = { of: project, list: shownCaptions(project) };
+    const time = frame / project.fps;
+    const found = this.captions.list.filter((c) => c.from <= time && time < c.to).pop();
+    if (!found) return null;
+    const { width, height } = this.compositor.canvas;
+    const word = style.look === "wort" ? wordAt(found, time) : 0;
+    const key = JSON.stringify([found.id, found.text, word, width, height, style]);
+    if (this.caption?.key !== key) {
+      const canvas = this.caption?.canvas ?? new OffscreenCanvas(width, height);
+      canvas.width = width;
+      canvas.height = height;
+      drawCaption(canvas.getContext("2d")!, found, style, time);
+      this.caption = { key, canvas };
+    }
+    return { kind: "clip", source: { picture: { image: this.caption.canvas, width, height }, look: plain } };
   }
 
   /** Brings every element to `frame` and draws the picture there. */
-  show(project: Project, frame: number, playing: boolean) {
+  show(project: Project, frame: number, { playing, processed, full, rate }: Show) {
     const fps = project.fps;
+    if (playing) {
+      this.audio ??= new AudioContext();
+      if (this.audio.state === "suspended") void this.audio.resume();
+    }
     const layers = layersAt(project, frame);
     const views = layers.flatMap(viewsOf);
-    const sounds = soundsAt(project, frame);
-
-    // What runs now: the source time and volume per clip.
-    const active = new Map<string, { clip: Clip; media: Media; time: number; volume: number }>();
-    for (const v of views) active.set(v.clip.id, { clip: v.clip, media: v.media, time: v.time, volume: 0 });
-    for (const s of sounds) {
-      active.set(s.clip.id, { clip: s.clip, media: s.media, time: s.time, volume: s.volume });
-    }
+    const viewed = new Map(views.map((v) => [v.clip.id, v]));
+    const sounds = new Map(soundsAt(project, frame).map((s) => [s.clip.id, s]));
+    for (const loading of loadLuts(layers)) void loading.catch(this.report);
 
     // Load what comes within the next moments so cuts do not stall.
     const keep = new Set<string>();
     const media = new Map(project.media.map((m) => [m.id, m]));
-    for (const clip of project.tracks.flatMap((t) => t.clips)) {
-      const source = media.get(clip.media);
-      const near = clipEnd(clip) >= frame - fps && clip.start <= frame + fps * 2;
-      if (!source || !(near || active.has(clip.id))) continue;
-      if (source.kind === "graphic") {
-        graphicFor(source);
-        keep.add(clip.id);
-        continue;
-      }
-      const entry = this.element(clip, source);
-      if (!entry) continue;
-      const key = source.kind === "image" ? `image:${source.id}` : clip.id;
-      keep.add(key);
-      const el = entry.media;
-      if (el instanceof HTMLImageElement) continue;
-
-      const now = active.get(clip.id);
-      const target = now?.time ?? sourceTime(clip, source, Math.max(frame, clip.start), fps);
-      el.volume = Math.min(1, now?.volume ?? 0);
-      el.muted = !now?.volume;
-      el.playbackRate = Math.min(16, Math.max(0.0625, clip.speed));
-      // In a transition without spare material the frame is held instead of played.
-      const raw = clip.offset + ((frame - clip.start) / fps) * clip.speed;
-      if (playing && now && raw >= 0 && raw < source.duration) {
-        if (el.paused) {
-          el.currentTime = target;
-          void el.play().catch(() => {});
-        } else if (!el.seeking && Math.abs(el.currentTime - target) > 0.2) {
-          el.currentTime = target;
+    for (const track of project.tracks) {
+      for (const clip of track.clips) {
+        const source = media.get(clip.media);
+        const near = clipEnd(clip) >= frame - fps && clip.start <= frame + fps * 2;
+        if (!source || !(near || viewed.has(clip.id))) continue;
+        if (source.kind === "graphic") {
+          graphicFor(source);
+          keep.add(clip.id);
+          continue;
         }
-      } else {
-        if (!el.paused) el.pause();
-        if (!el.seeking && Math.abs(el.currentTime - target) > 0.5 / fps) el.currentTime = target;
+        const view = viewed.get(clip.id);
+        const sound = sounds.get(clip.id);
+        const at = sourceTime(clip, source, Math.max(frame, clip.start), fps);
+        const fx = hasAudioEffects(clip) ? processed[clip.id] : null;
+        const volume = sound?.volume ?? 0;
+        const file = full ? (source.full ?? source.preview) : source.preview;
+
+        if (track.kind === "video" && source.kind !== "audio" && file) {
+          const key = source.kind === "image" ? `image:${source.id}` : `v:${clip.id}`;
+          keep.add(key);
+          const entry = this.element(key, file, source.kind === "image" ? "img" : "video");
+          if (source.kind === "video") {
+            // Its own sound, unless a processed copy plays instead.
+            this.level(entry, fx ? 0 : volume, sound?.pan ?? 0);
+            this.sync(entry, clip, source, frame, fps, playing && (!!view || !!sound), view?.time ?? at, rate);
+          }
+        }
+        const soundFile = fx ?? (track.kind === "audio" ? source.preview : null);
+        if (soundFile && source.hasAudio) {
+          const key = `a:${clip.id}`;
+          keep.add(key);
+          const entry = this.element(key, soundFile, "audio");
+          this.level(entry, volume, sound?.pan ?? 0);
+          this.sync(entry, clip, source, frame, fps, playing && !!sound, sound?.time ?? at, rate);
+        }
       }
     }
     for (const key of this.elements.keys()) if (!keep.has(key)) this.drop(key);
@@ -162,13 +227,22 @@ export class Player {
     }
 
     let missing = false;
+    const picture = (view: View): Picture | null => {
+      if (view.media.kind === "graphic") return this.graphic(view);
+      const key = view.media.kind === "image" ? `image:${view.media.id}` : `v:${view.clip.id}`;
+      const el = this.elements.get(key)?.media;
+      let found: Picture | null = null;
+      if (el instanceof HTMLImageElement) {
+        if (el.complete && el.naturalWidth) found = { image: el, width: el.naturalWidth, height: el.naturalHeight };
+      } else if (el instanceof HTMLVideoElement) {
+        if (el.readyState >= 2) found = { image: el, width: el.videoWidth, height: el.videoHeight };
+      }
+      if (!found) missing = true;
+      return found;
+    };
     const source = (view: View | null): Source | null => {
-      if (!view) return null;
-      const graphic = view.media.kind === "graphic";
-      const picture = graphic ? this.graphic(view) : this.picture(view);
-      // A graphic that is not ready must not freeze the video below it.
-      if (!picture && !graphic) missing = true;
-      return picture && { picture, look: view.look };
+      const found = view && picture(view);
+      return view && found ? { picture: found, look: view.look, effects: view.effects, blend: view.blend } : null;
     };
     const drawn: DrawLayer[] = [];
     for (const layer of layers) {
@@ -185,15 +259,23 @@ export class Player {
         });
       }
     }
+    const caption = this.captionLayer(project, frame);
+    if (caption) drawn.push(caption);
     // Keep the last picture while a video is still seeking, but not for ever.
     const time = performance.now();
     this.waitingSince = missing ? this.waitingSince || time : 0;
-    if (!missing || time - this.waitingSince > 600) this.compositor.render(drawn);
+    if (!missing || time - this.waitingSince > 600) this.compositor.render(drawn, frame / fps);
+  }
+
+  /** Lets go of every file, so the project folder can be renamed. */
+  release() {
+    for (const key of [...this.elements.keys()]) this.drop(key);
   }
 
   dispose() {
-    for (const key of [...this.elements.keys()]) this.drop(key);
+    this.release();
     for (const drawing of this.drawings.values()) drawing.bitmap?.close();
     this.drawings.clear();
+    void this.audio?.close();
   }
 }

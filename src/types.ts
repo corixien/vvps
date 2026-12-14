@@ -14,7 +14,27 @@ export interface Media {
   full: string | null;
   error: string | null;
   revision: number;
+  peaks: string | null;
+  strip: string | null;
 }
+
+export type Ease = "linear" | "smooth" | "in" | "out" | "hold" | "back" | "elastic" | "bounce";
+
+export interface Key {
+  /** Frames after the start of the clip. */
+  t: number;
+  v: number;
+  e: Ease;
+}
+
+export interface Effect {
+  id: string;
+  kind: string;
+  on: boolean;
+  params: Record<string, string | number>;
+}
+
+export type Blend = "normal" | "multiply" | "screen" | "add" | "overlay" | "darken" | "lighten" | "difference" | "softlight";
 
 export interface Clip {
   id: string;
@@ -32,18 +52,29 @@ export interface Clip {
   brightness: number;
   contrast: number;
   saturation: number;
+  cropLeft: number;
+  cropTop: number;
+  cropRight: number;
+  cropBottom: number;
+  pan: number;
+  blend: Blend;
   fit: "cover" | "contain";
   fadeIn: number;
   fadeOut: number;
   transition: { id: string; duration: number } | null;
   params: Record<string, string | number>;
+  keys: Record<string, Key[]>;
+  effects: Effect[];
 }
 
 export interface Track {
   id: string;
   kind: "video" | "audio";
+  name: string;
   muted: boolean;
   hidden: boolean;
+  locked: boolean;
+  volume: number;
   clips: Clip[];
 }
 
@@ -54,6 +85,30 @@ export interface Marker {
   done: boolean;
 }
 
+export interface Word {
+  s: number;
+  e: number;
+  w: string;
+}
+
+export interface Caption {
+  id: string;
+  /** Empty for captions written by hand, which use timeline seconds. */
+  media: string;
+  start: number;
+  end: number;
+  text: string;
+  words?: Word[];
+}
+
+export interface CaptionStyle {
+  look: "ruhig" | "box" | "wort";
+  size: number;
+  y: number;
+  accent: string;
+  visible: boolean;
+}
+
 export interface Project {
   name: string;
   width: number;
@@ -61,14 +116,23 @@ export interface Project {
   fps: number;
   tracks: Track[];
   markers: Marker[];
+  captions: Caption[];
+  captionStyle: CaptionStyle;
+  markIn: number | null;
+  markOut: number | null;
   media: Media[];
 }
 
 export interface EditorState {
   dir: string;
+  file: string;
   project: Project;
   canUndo: boolean;
   canRedo: boolean;
+  /** Clips with audio effects and the processed sound, `null` while it is made. */
+  processed: Record<string, string | null>;
+  /** Media whose file is gone. */
+  missing: string[];
 }
 
 export interface ExportStatus {
@@ -76,6 +140,57 @@ export interface ExportStatus {
   progress: number;
   path: string;
   message: string;
+}
+
+export interface ExportOptions {
+  name: string;
+  folder: string | null;
+  format: "mp4" | "hevc" | "webm" | "prores" | "gif" | "mp3" | "wav";
+  width: number;
+  height: number;
+  fps: number;
+  quality: "small" | "good" | "best";
+  framing: "crop" | "bars" | "blur";
+  from: number | null;
+  to: number | null;
+  mute: boolean;
+  audioBitrate: number;
+  burnCaptions: boolean;
+  srt: boolean;
+}
+
+export interface ExportPlan {
+  options: ExportOptions;
+  width: number;
+  height: number;
+  renderWidth: number;
+  renderHeight: number;
+  fps: number;
+  from: number;
+  to: number;
+  bitrate: number;
+  burnCaptions: boolean;
+}
+
+export interface Job {
+  state: "" | "running" | "done" | "error";
+  what: "" | "install" | "transcribe";
+  progress: number;
+  message: string;
+}
+
+export interface SpeechStatus {
+  engine: boolean;
+  engineSize: number;
+  engineSource: string;
+  models: { id: string; file: string; size: number; about: string; installed: boolean }[];
+}
+
+export interface Recent {
+  dir: string;
+  name: string;
+  opened: number;
+  thumb: string | null;
 }
 
 export const clipEnd = (clip: Clip) => clip.start + clip.duration;

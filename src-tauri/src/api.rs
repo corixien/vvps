@@ -4,13 +4,21 @@ use serde_json::{json, Value};
 use tauri::{ipc::InvokeBody, ipc::Request, AppHandle};
 
 use crate::editor::{self, editor, lock};
-use crate::{project, pty};
+use crate::export::Options;
+use crate::media::ImportMode;
+use crate::speech;
 
 #[tauri::command]
 pub fn init(app: AppHandle) -> Value {
     // The window was (re)loaded, so an unfinished render will never arrive.
     editor::export_finish(&app, Some("abgebrochen".into()));
-    json!({ "state": editor::snapshot(&app), "export": editor::export_status(&app) })
+    let first = editor(&app).first_run.swap(false, std::sync::atomic::Ordering::SeqCst);
+    json!({
+        "state": editor::snapshot(&app),
+        "export": editor::export_status(&app),
+        "job": editor::job(&app),
+        "start": first,
+    })
 }
 
 #[tauri::command]
@@ -29,8 +37,8 @@ pub fn redo(app: AppHandle) -> Result<u32, String> {
 }
 
 #[tauri::command]
-pub async fn import(app: AppHandle, paths: Vec<String>) -> Result<Vec<String>, String> {
-    editor::import(&app, &paths)
+pub async fn import(app: AppHandle, paths: Vec<String>, mode: ImportMode) -> Result<Vec<String>, String> {
+    editor::import(&app, &paths, mode)
 }
 
 #[tauri::command]
@@ -39,19 +47,38 @@ pub async fn open_project(app: AppHandle, dir: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn new_project(app: AppHandle, name: String) -> Result<(), String> {
-    let name: String = name
-        .chars()
-        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
-        .collect();
-    if name.trim().is_empty() {
-        return Err("bitte einen Namen aus Buchstaben oder Zahlen".into());
+pub async fn new_project(app: AppHandle, name: String, brief: String, files: Vec<String>, mode: ImportMode) -> Result<(), String> {
+    editor::new_project(&app, &name, &brief, &files, mode)
+}
+
+#[tauri::command]
+pub async fn rename_project(app: AppHandle, name: String) -> Result<(), String> {
+    editor::rename(&app, &name)
+}
+
+#[tauri::command]
+pub fn recent_projects(app: AppHandle) -> Value {
+    editor::recent_list(&app)
+}
+
+#[tauri::command]
+pub fn forget_project(app: AppHandle, dir: String) {
+    editor::forget_recent(&app, &dir);
+}
+
+/// Shows a project folder or an exported file in the Explorer.
+#[tauri::command]
+pub fn reveal(path: String) -> Result<(), String> {
+    let path = std::path::PathBuf::from(path);
+    let mut command = std::process::Command::new("explorer.exe");
+    if path.is_dir() {
+        command.arg(&path);
+    } else if path.is_file() {
+        command.arg("/select,").arg(&path);
+    } else {
+        return Err("gibt es nicht mehr".into());
     }
-    let dir = editor::projects_root(&app)?.join(name.trim());
-    if dir.exists() {
-        return Err("ein Projekt mit diesem Namen gibt es schon".into());
-    }
-    editor::open_project(&app, &dir)
+    command.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -94,8 +121,13 @@ pub fn answer_frame(app: AppHandle, request: Request<'_>) -> Result<(), String> 
 }
 
 #[tauri::command]
-pub fn export(app: AppHandle, name: Option<String>) -> Result<String, String> {
-    editor::export(&app, name)
+pub fn save_thumbnail(app: AppHandle, request: Request<'_>) -> Result<(), String> {
+    editor::save_thumbnail(&app, bytes(&request)?)
+}
+
+#[tauri::command]
+pub async fn export(app: AppHandle, options: Options) -> Result<String, String> {
+    editor::export(&app, options)
 }
 
 #[tauri::command]
@@ -107,8 +139,8 @@ pub fn export_chunk(app: AppHandle, request: Request<'_>) -> Result<(), String> 
 }
 
 #[tauri::command]
-pub fn export_progress(app: AppHandle, progress: f64) {
-    editor::export_progress(&app, progress);
+pub fn export_progress(app: AppHandle, progress: f64) -> Result<(), String> {
+    editor::export_progress(&app, progress)
 }
 
 #[tauri::command]
@@ -117,20 +149,68 @@ pub fn export_finish(app: AppHandle, error: Option<String>) {
 }
 
 #[tauri::command]
-pub async fn pty_start(
-    app: AppHandle,
-    session: u32,
-    cols: u16,
-    rows: u16,
-    auto_allow: bool,
-) -> Result<(), String> {
-    let editor = editor(&app);
-    let dir = lock(&editor.store).dir.clone();
-    project::prepare(&dir, editor.port, &editor.token)?;
-    *lock(&editor.terminal) = None;
-    let terminal = pty::Pty::claude(app.clone(), &dir, session, cols, rows, auto_allow)?;
-    *lock(&editor.terminal) = Some(terminal);
-    Ok(())
+pub fn export_cancel(app: AppHandle) {
+    editor::export_cancel(&app);
+}
+
+#[tauri::command]
+pub fn speech_status() -> Value {
+    speech::status()
+}
+
+#[tauri::command]
+pub fn speech_install(app: AppHandle, items: Vec<String>) -> Result<(), String> {
+    editor::speech_install(&app, items)
+}
+
+#[tauri::command]
+pub async fn transcribe(app: AppHandle, track: Option<String>, model: String, language: String, vocabulary: String) -> Result<(), String> {
+    editor::transcribe(&app, track, &model, language, vocabulary)
+}
+
+#[tauri::command]
+pub async fn find_pauses(app: AppHandle, track: String, min: f64, pad: f64, threshold: Option<f64>) -> Result<Value, String> {
+    editor::find_pauses(&app, &track, min, pad, threshold).map(|r| json!(r))
+}
+
+#[tauri::command]
+pub async fn duck(app: AppHandle, music: String, voice: String, level: f64) -> Result<String, String> {
+    editor::duck(&app, &music, &voice, level)
+}
+
+#[tauri::command]
+pub async fn freeze_frame(app: AppHandle, clip: String, at: f64, seconds: f64) -> Result<String, String> {
+    editor::freeze_frame(&app, &clip, at, seconds)
+}
+
+#[tauri::command]
+pub async fn reverse_clip(app: AppHandle, clip: String) -> Result<String, String> {
+    editor::reverse_clip(&app, &clip)
+}
+
+#[tauri::command]
+pub async fn relink_media(app: AppHandle, media: String, path: String) -> Result<(), String> {
+    editor::relink(&app, &media, &path)
+}
+
+#[tauri::command]
+pub fn remove_media(app: AppHandle, media: String) -> Result<(), String> {
+    editor::remove_media(&app, &media)
+}
+
+#[tauri::command]
+pub fn import_lut(app: AppHandle, path: String) -> Result<String, String> {
+    editor::import_lut(&app, &path)
+}
+
+#[tauri::command]
+pub fn read_lut(app: AppHandle, name: String) -> Result<String, String> {
+    editor::read_lut(&app, &name)
+}
+
+#[tauri::command]
+pub async fn pty_start(app: AppHandle, session: u32, cols: u16, rows: u16, auto_allow: bool) -> Result<(), String> {
+    editor::start_terminal(&app, session, cols, rows, auto_allow)
 }
 
 #[tauri::command]

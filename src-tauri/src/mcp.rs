@@ -15,7 +15,7 @@ pub type Handler = Arc<dyn Fn(&str, Value) -> Result<Vec<Content>, String> + Sen
 
 const INSTRUCTIONS: &str = "Werkzeuge des Videoeditors VVPS. Zuerst get_project aufrufen. \
 Alle Änderungen über edit (Sekunden, ein Aufruf = ein Rückgängig-Schritt). \
-Das Ergebnis mit view_frames ansehen. Die Projektdatei nie direkt bearbeiten.";
+Das Ergebnis mit view_frames ansehen. Animationen (Zoom, Fahrten, Ein- und Ausblenden) mit Keyframes über set_keys, Aussehen mit add_effect. Die .vvps-Projektdatei nie direkt bearbeiten.";
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({
@@ -27,44 +27,62 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 
 pub fn tools() -> Value {
     let number = json!({"type":"number"});
+    let text = json!({"type":"string"});
     let times = json!({"type":"array","items":{"type":"number"},"maxItems":8});
+    let pauses = json!({"track":text,"min":number,"pad":number,"threshold":number});
     json!([
         tool("get_project",
-            "Aktueller Stand: Format, Medien, Spuren mit Clips (Zeiten in Sekunden), Marker (Kommentare des Menschen), Abspielposition und ausgewählter Clip.",
+            "Aktueller Stand: Format, Medien, Spuren mit Clips (Zeiten in Sekunden, inklusive Keyframes und Effekten), Marker (Kommentare des Menschen), Abspielposition und ausgewählter Clip.",
             json!({}), &[]),
         tool("edit",
             "Schneidet die Timeline. commands ist eine Liste; alle zusammen oder keiner, ein Rückgängig-Schritt. Zeiten in Sekunden. Befehle:\n\
-             {cmd:'add_clip', media, track?, at?, offset?, duration?, insert?, params?} – Quelle ab offset. Ohne at ans Ende der Spur. insert:true schiebt Folgendes nach hinten. Titel und Grafiken haben media 'g:…', Texte in params (siehe list_graphics); ohne track kommen sie in eine freie Spur darüber.\n\
-             {cmd:'split', at, clip?}\n\
-             {cmd:'trim', clip, start?, end?, ripple?} – neue Kanten auf der Timeline; ripple zieht Folgendes nach.\n\
-             {cmd:'move', clip, at?, track?}\n\
-             {cmd:'delete', clip, ripple?} – ripple schließt die Lücke.\n\
-             {cmd:'cut_range', from, to} – Zeitbereich auf allen Spuren herausschneiden und Lücke schließen.\n\
-             {cmd:'set_clip', clip, volume? (0-4), opacity? (0-1), scale?, x?, y? (Anteil des Bildes), rotation? (Grad), speed? (0.1-16), brightness? (-1..1), contrast?, saturation? (1 = normal), fit? ('cover'|'contain'), fade_in?, fade_out? (Sekunden), params? (Grafiken; null = Vorgabe)}\n\
-             {cmd:'set_transition', clip, transition, duration?} – Übergang in diesen Clip hinein; transition:null entfernt.\n\
-             {cmd:'add_track', kind:'video'|'audio'}  {cmd:'set_track', track, muted?, hidden?}\n\
-             {cmd:'add_marker', at, text}  {cmd:'update_marker', id, text?, done?}  {cmd:'remove_marker', id}\n\
-             {cmd:'set_project', name?, width?, height?, fps?} – z. B. 1080×1920 für Hochkant.",
+             {cmd:\x27add_clip\x27, media, track?, at?, offset?, duration?, insert?, params?} – Quelle ab offset. Ohne at ans Ende der Spur. insert:true schiebt Folgendes nach hinten. Grafiken haben media \x27g:…\x27, Texte in params.\n\
+             {cmd:\x27split\x27, at, clip?}  {cmd:\x27trim\x27, clip, start?, end?, ripple?}  {cmd:\x27move\x27, clip, at?, track?}  {cmd:\x27move_many\x27, moves:[{clip,at,track?}]}\n\
+             {cmd:\x27delete\x27, clip, ripple?}  {cmd:\x27cut_range\x27, from, to} (alle nicht gesperrten Spuren, Lücke schließt)  {cmd:\x27close_gap\x27, track, at}\n\
+             {cmd:\x27slip\x27, clip, offset}  {cmd:\x27roll\x27, clip, at}  {cmd:\x27detach_audio\x27, clip}\n\
+             {cmd:\x27set_clip\x27, clip, volume? (0-4), opacity? (0-1), scale?, x?, y? (Anteil des Bildes, 0 = Mitte), rotation? (Grad), speed? (0.1-16), brightness? (-1..1), contrast?, saturation? (1 = normal), cropLeft…: crop_left?, crop_top?, crop_right?, crop_bottom? (0..0.95), pan? (-1..1), blend? (normal|multiply|screen|add|overlay|darken|lighten|difference|softlight), fit? (cover|contain), fade_in?, fade_out?, params?}\n\
+             KEYFRAMES (Animation, z. B. Zoom): {cmd:\x27set_keys\x27, clip, prop, keys:[{at, value, ease?}]} – at = Sekunden ab Clipanfang. prop: x, y, scale, rotation, opacity, volume, speed, brightness, contrast, saturation, cropLeft, cropTop, cropRight, cropBottom, pan oder fx:<effektId>.<name>. ease (zum nächsten Keyframe): smooth (Standard), linear, in, out, hold, back, elastic, bounce. Leere keys entfernt die Animation. Zoom-In: prop scale, keys [{at:0,value:1},{at:<Cliplänge>,value:1.25}].\n\
+             {cmd:\x27set_key\x27, clip, prop, at, value?, ease?}  {cmd:\x27remove_key\x27, clip, prop, at}\n\
+             EFFEKTE (siehe list_effects): {cmd:\x27add_effect\x27, clip, kind, params?}  {cmd:\x27set_effect\x27, clip, effect, on?, params?}  {cmd:\x27remove_effect\x27, clip, effect}  {cmd:\x27move_effect\x27, clip, effect, up}\n\
+             {cmd:\x27set_transition\x27, clip, transition, duration?} – Übergang in diesen Clip hinein; transition:null entfernt.\n\
+             SPUREN: {cmd:\x27add_track\x27, kind:\x27video\x27|\x27audio\x27, name?}  {cmd:\x27remove_track\x27, track}  {cmd:\x27set_track\x27, track, muted?, hidden?, locked?, name?, volume?}  {cmd:\x27move_track\x27, track, up}\n\
+             {cmd:\x27add_marker\x27, at, text}  {cmd:\x27update_marker\x27, id, text?, done?}  {cmd:\x27remove_marker\x27, id}  {cmd:\x27set_range\x27, mark_in?, mark_out?, clear?}\n\
+             UNTERTITEL: {cmd:\x27set_caption\x27, id, text?, start?, end? (Verschiebung in s)}  {cmd:\x27add_caption\x27, at, end, text}  {cmd:\x27remove_caption\x27, id}  {cmd:\x27clear_captions\x27, media?}  {cmd:\x27set_caption_style\x27, look? (ruhig|box|wort), size?, y? (0 oben..1 unten), accent?, visible?}\n\
+             {cmd:\x27set_project\x27, name?, width?, height?, fps?} – z. B. 1080×1920 für Hochkant.",
             json!({"commands":{"type":"array","items":{"type":"object"},"minItems":1}}), &["commands"]),
-        tool("import_media", "Dateien ins Projekt holen (absolute Pfade).",
-            json!({"paths":{"type":"array","items":{"type":"string"}}}), &["paths"]),
+        tool("import_media", "Dateien ins Projekt holen (absolute Pfade). copy:true kopiert sie in den Projektordner.",
+            json!({"paths":{"type":"array","items":{"type":"string"}},"copy":{"type":"boolean"}}), &["paths"]),
         tool("view_media", "Standbilder aus einer Quelldatei, um das Material zu sehen.",
-            json!({"media":{"type":"string"},"times":times}), &["media","times"]),
-        tool("view_frames", "So sieht die fertige Timeline zu diesen Zeiten aus (mit Übergängen und Effekten).",
+            json!({"media":text,"times":times}), &["media","times"]),
+        tool("view_frames", "So sieht die fertige Timeline zu diesen Zeiten aus (mit Effekten, Übergängen und Untertiteln).",
             json!({"times":times}), &["times"]),
+        tool("list_effects", "Alle Bild-, Farb-, Masken- und Toneffekte mit ihren Werten.", json!({}), &[]),
+        tool("list_transitions", "Alle Übergänge mit id, Gruppe (ruhig/edit) und üblicher Länge.", json!({}), &[]),
         tool("list_graphics",
             "Alle Titel und Grafiken mit ihren params und Vorgaben. Vorlagen liegen als Code in grafiken/.",
             json!({}), &[]),
         tool("save_graphic",
             "Eigene Grafik schreiben oder ändern und als Bild prüfen. name: Kleinbuchstaben und -. code: JavaScript, das graphic({name, description, params, draw(ctx, t, params, info)}) aufruft; ctx ist ein Canvas2D-Kontext mit transparentem Grund, kurze Bildseite = 1080. Vorher den Skill grafiken lesen.",
-            json!({"name":{"type":"string"},"code":{"type":"string"}}), &["name","code"]),
+            json!({"name":text,"code":text}), &["name","code"]),
+        tool("transcribe",
+            "Sprache erkennen (Whisper) und als Untertitel anlegen. Dauert etwa so lang wie das Material. track: Spur mit Sprache (sonst alle). language: de, en … (sonst automatisch). vocabulary: Fachbegriffe und Namen für die Schreibweise. model: small oder turbo.",
+            json!({"track":text,"language":text,"vocabulary":text,"model":text}), &[]),
+        tool("get_transcript", "Die Untertitel mit Zeiten auf der Timeline.", json!({}), &[]),
+        tool("find_pauses", "Sprechpausen suchen und dem Menschen markieren, ohne zu schneiden. min: Mindestlänge in s (0.6), pad: Rest Stille je Seite (0.12), threshold: dB (sonst automatisch).",
+            pauses.clone(), &[]),
+        tool("cut_pauses", "Sprechpausen suchen und sofort herausschneiden (ein Rückgängig-Schritt).", pauses, &[]),
+        tool("duck_music", "Musik leiser, solange gesprochen wird (schreibt Lautstärke-Keyframes). music: Spur mit Musik, voice: Spur mit Sprache, level: Anteil während der Sprache (0.25).",
+            json!({"music":text,"voice":text,"level":number}), &["music"]),
+        tool("freeze_frame", "Standbild: hält das Bild bei at (Sekunden) für duration an.",
+            json!({"clip":text,"at":number,"duration":number}), &["clip","at"]),
+        tool("reverse_clip", "Clip rückwärts abspielen (höchstens 90 s).", json!({"clip":text}), &["clip"]),
+        tool("import_lut", "Eine .cube-Datei (Farb-Look) ins Projekt holen.", json!({"path":text}), &["path"]),
         tool("seek", "Abspielposition des Menschen setzen, um ihm eine Stelle zu zeigen.",
             json!({"time":number}), &["time"]),
-        tool("list_transitions", "Alle Übergänge mit id, Gruppe (ruhig/edit) und üblicher Länge.", json!({}), &[]),
         tool("undo", "Letzte Änderungen zurücknehmen.", json!({"steps":number}), &[]),
         tool("redo", "Zurückgenommenes wiederherstellen.", json!({"steps":number}), &[]),
-        tool("export", "Fertiges MP4 rendern (läuft im Hintergrund, Ergebnis über export_status).",
-            json!({"name":{"type":"string","description":"Dateiname ohne Pfad"}}), &[]),
+        tool("export", "Fertiges Video rendern (läuft im Hintergrund, Ergebnis über export_status).",
+            json!({"name":{"type":"string","description":"Dateiname ohne Pfad"},"format":{"type":"string","enum":["mp4","hevc","webm","prores","gif","mp3","wav"]},"width":number,"height":number,"fps":number,"quality":{"type":"string","enum":["small","good","best"]},"framing":{"type":"string","enum":["crop","bars","blur"]},"from":number,"to":number,"mute":{"type":"boolean"},"burnCaptions":{"type":"boolean"},"srt":{"type":"boolean"}}), &[]),
         tool("export_status", "Fortschritt und Pfad des letzten Exports.", json!({}), &[]),
     ])
 }

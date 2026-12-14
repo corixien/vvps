@@ -97,6 +97,8 @@ pub fn scan(project: &mut Project, dir: &Path) -> bool {
                     full: Some(path),
                     error: None,
                     revision,
+                    peaks: None,
+                    strip: None,
                 });
                 changed = true;
             }
