@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <rect x="32" y="32" width="960" height="960" rx="224" fill="#1D4E89"/>
-  <path d="M300 300 L300 724 L520 512 Z" fill="#F3F6F9"/>
+  <!-- Play triangle: the wide round stroke rounds its corners. -->
+  <path d="M340 342 L340 682 L488 512 Z" fill="#F3F6F9" stroke="#F3F6F9" stroke-width="80" stroke-linejoin="round"/>
   <rect x="560" y="300" width="72" height="424" rx="36" fill="#5B8FCE"/>
   <rect x="680" y="372" width="72" height="280" rx="36" fill="#AAC3E1"/>
 </svg>
