@@ -1,5 +1,5 @@
 /** Mirrors the Rust model. Timeline positions are frames, source times seconds. */
-export type MediaKind = "video" | "audio" | "image";
+export type MediaKind = "video" | "audio" | "image" | "graphic";
 
 export interface Media {
   id: string;
@@ -13,6 +13,7 @@ export interface Media {
   preview: string | null;
   full: string | null;
   error: string | null;
+  revision: number;
 }
 
 export interface Clip {
@@ -35,6 +36,7 @@ export interface Clip {
   fadeIn: number;
   fadeOut: number;
   transition: { id: string; duration: number } | null;
+  params: Record<string, string | number>;
 }
 
 export interface Track {

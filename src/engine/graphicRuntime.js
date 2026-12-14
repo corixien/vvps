@@ -1,0 +1,98 @@
+// Runs inside a graphics worker, before the graphic's own code. Graphics are
+// code (often written by Claude), so they get a canvas and nothing else: a worker
+// has no window and no way into the app, and the network is taken away here.
+for (const name of ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "WebTransport", "importScripts", "indexedDB", "caches", "BroadcastChannel", "Worker", "SharedWorker"]) {
+  for (let target = self; target; target = Object.getPrototypeOf(target)) {
+    if (Object.prototype.hasOwnProperty.call(target, name)) delete target[name];
+  }
+  Object.defineProperty(self, name, { value: undefined });
+}
+
+const post = self.postMessage.bind(self);
+let definition = null;
+function graphic(spec) {
+  definition = spec;
+}
+
+const clamp = (v, min = 0, max = 1) => Math.min(max, Math.max(min, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+/** 0 to 1 between `start` and `start + length` seconds. */
+const progress = (t, start = 0, length = 0.5) => clamp((t - start) / length);
+const ease = {
+  in: (k) => k * k * k,
+  out: (k) => 1 - (1 - k) ** 3,
+  inOut: (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2),
+  expo: (k) => (k >= 1 ? 1 : 1 - 2 ** (-10 * k)),
+  back: (k) => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2,
+};
+/** 0 until the end of the clip, then up to 1: for leaving animations. */
+const outro = (t, duration, length = 0.4) => ease.in(clamp((t - (duration - length)) / length));
+const font = (size, weight = 600) => `${weight} ${size}px "Segoe UI Variable Display", "Segoe UI", sans-serif`;
+/** Sets the font, shrunk if `text` would not fit into `width`. */
+function fitFont(ctx, text, width, size, weight = 600) {
+  ctx.font = font(size, weight);
+  const measured = ctx.measureText(text).width;
+  const used = measured > width ? (size * width) / measured : size;
+  ctx.font = font(used, weight);
+  return used;
+}
+/** Breaks `text` into lines that fit, using the current font. */
+function wrap(ctx, text, width) {
+  const lines = [];
+  for (const paragraph of String(text).split("\n")) {
+    let line = "";
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(next).width > width) {
+        lines.push(line);
+        line = word;
+      } else line = next;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+function box(ctx, x, y, width, height, radius, color) {
+  if (width <= 0 || height <= 0) return;
+  ctx.beginPath();
+  ctx.roundRect(x, y, width, height, Math.min(radius, width / 2, height / 2));
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+let canvas = null;
+let context = null;
+
+self.onmessage = ({ data }) => {
+  try {
+    if (!canvas || canvas.width !== data.width || canvas.height !== data.height) {
+      canvas = new OffscreenCanvas(data.width, data.height);
+      context = canvas.getContext("2d");
+    }
+    context.reset();
+    // Graphics think in a picture whose short side is 1080, whatever the output.
+    const scale = Math.min(data.width, data.height) / 1080;
+    context.scale(scale, scale);
+    const params = { ...definition.params };
+    for (const [key, value] of Object.entries(data.params)) {
+      params[key] = typeof params[key] === "number" ? Number(value) : value;
+    }
+    const width = data.width / scale;
+    const height = data.height / scale;
+    definition.draw(context, data.t, params, { width, height, duration: data.duration, portrait: height > width });
+    const bitmap = canvas.transferToImageBitmap();
+    post({ type: "frame", id: data.id, bitmap }, [bitmap]);
+  } catch (error) {
+    post({ type: "error", id: data.id, message: String(error) });
+  }
+};
+
+// Sent after the graphic's code has run.
+queueMicrotask(() => {
+  if (!definition || typeof definition.draw !== "function") {
+    post({ type: "error", message: "graphic({ name, params, draw }) fehlt" });
+  } else {
+    const { name, description = "", params = {} } = definition;
+    post({ type: "info", name: String(name), description: String(description), params });
+  }
+});

@@ -7,6 +7,8 @@ export interface View {
   media: Media;
   /** Seconds into the source. */
   time: number;
+  /** Seconds the clip lasts, counted from the source start. Graphics animate by it. */
+  duration: number;
   look: Look;
 }
 
@@ -26,6 +28,8 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 export function sourceTime(clip: Clip, media: Media, frame: number, fps: number): number {
   const time = clip.offset + ((frame - clip.start) / fps) * clip.speed;
   if (media.kind === "image") return 0;
+  // Drawn by code, so there is no end of the material.
+  if (media.kind === "graphic") return Math.max(0, time);
   return clamp(time, 0, Math.max(0, media.duration - 1 / fps));
 }
 
@@ -44,6 +48,7 @@ function view(clip: Clip, media: Media, frame: number, fps: number): View {
     clip,
     media,
     time: sourceTime(clip, media, frame, fps),
+    duration: clip.offset + (clip.duration / fps) * clip.speed,
     look: { fit, scale, x, y, rotation, brightness, contrast, saturation, alpha },
   };
 }

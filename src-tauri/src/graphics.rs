@@ -1,0 +1,139 @@
+//! Titles and graphics: small JavaScript files in the project's `grafiken` folder.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+
+use crate::model::{Media, MediaKind, Project};
+
+const TEMPLATES: [(&str, &str); 8] = [
+    ("titel", include_str!("../graphics/titel.js")),
+    ("bauchbinde", include_str!("../graphics/bauchbinde.js")),
+    ("wort-fuer-wort", include_str!("../graphics/wort-fuer-wort.js")),
+    ("stichpunkte", include_str!("../graphics/stichpunkte.js")),
+    ("diagramm", include_str!("../graphics/diagramm.js")),
+    ("zahl", include_str!("../graphics/zahl.js")),
+    ("markierung", include_str!("../graphics/markierung.js")),
+    ("kapitel", include_str!("../graphics/kapitel.js")),
+];
+
+fn folder(dir: &Path) -> PathBuf {
+    dir.join("grafiken")
+}
+
+pub fn id(name: &str) -> String {
+    format!("g:{name}")
+}
+
+/// Lowercase letters, digits and `-`, so a name is always a plain file name.
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 40
+        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+pub fn file(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    if !valid_name(name) {
+        return Err("Name einer Grafik: Kleinbuchstaben, Ziffern und -".into());
+    }
+    Ok(folder(dir).join(format!("{name}.js")))
+}
+
+/// Puts the built-in templates into the project; changed ones are left alone.
+pub fn install(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(folder(dir)).map_err(|e| e.to_string())?;
+    for (name, code) in TEMPLATES {
+        let path = file(dir, name)?;
+        if !path.exists() {
+            std::fs::write(path, code).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// Changes with the content, so the window reloads edited files.
+fn revision(path: &Path) -> u32 {
+    let mut hasher = DefaultHasher::new();
+    std::fs::read(path).unwrap_or_default().hash(&mut hasher);
+    hasher.finish() as u32
+}
+
+/// Lists every graphic file as media of the project. Returns whether that changed anything.
+pub fn scan(project: &mut Project, dir: &Path) -> bool {
+    let mut changed = false;
+    let mut names: Vec<String> = std::fs::read_dir(folder(dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.strip_suffix(".js").map(str::to_string))
+        .filter(|n| valid_name(n))
+        .collect();
+    // Built-in templates first, in the order of the list above.
+    names.sort_by_key(|n| (TEMPLATES.iter().position(|(t, _)| t == n).unwrap_or(TEMPLATES.len()), n.clone()));
+    for name in names {
+        let file = folder(dir).join(format!("{name}.js"));
+        let revision = revision(&file);
+        let path = file.display().to_string();
+        match project.media.iter_mut().find(|m| m.id == id(&name)) {
+            // The file may have been edited, or the project folder moved.
+            Some(media) if media.path != path || media.revision != revision => {
+                media.revision = revision;
+                media.path = path.clone();
+                media.preview = Some(path.clone());
+                media.full = Some(path);
+                changed = true;
+            }
+            Some(_) => {}
+            None => {
+                project.media.push(Media {
+                    id: id(&name),
+                    name,
+                    path: path.clone(),
+                    kind: MediaKind::Graphic,
+                    duration: 0.0,
+                    width: 0,
+                    height: 0,
+                    has_audio: false,
+                    preview: Some(path.clone()),
+                    full: Some(path),
+                    error: None,
+                    revision,
+                });
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installs_templates_once_and_lists_them() {
+        let dir = std::env::temp_dir().join(format!("vvps-test-graphics-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        install(&dir).unwrap();
+        std::fs::write(file(&dir, "titel").unwrap(), "// mine").unwrap();
+        install(&dir).unwrap();
+        assert_eq!(std::fs::read_to_string(file(&dir, "titel").unwrap()).unwrap(), "// mine");
+        let mut project = Project::new("x");
+        assert!(scan(&mut project, &dir));
+        assert!(!scan(&mut project, &dir));
+        assert_eq!(project.media.len(), TEMPLATES.len());
+        assert_eq!(project.media[0].name, TEMPLATES[0].0);
+        let before = project.media[0].revision;
+        std::fs::write(file(&dir, "titel").unwrap(), "// edited").unwrap();
+        assert!(scan(&mut project, &dir));
+        assert_ne!(project.media[0].revision, before);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn names_cannot_leave_the_folder() {
+        assert!(valid_name("mein-titel-2"));
+        for bad in ["", "../x", "a/b", "A", "x.js"] {
+            assert!(!valid_name(bad), "{bad}");
+        }
+    }
+}

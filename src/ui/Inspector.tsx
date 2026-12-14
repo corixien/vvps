@@ -1,5 +1,6 @@
 /** Tools for the selected clip, tucked into dropdowns. */
 import { run } from "../core";
+import type { GraphicInfo } from "../engine/graphics";
 import { TRANSITIONS } from "../engine/transitions";
 import type { Clip, Media } from "../types";
 import { Dropdown } from "./Menu";
@@ -44,7 +45,36 @@ function Slider({ label, value, min, max, step, show = (v) => v.toFixed(2), comm
 const percent = (v: number) => `${Math.round(v * 100)} %`;
 const seconds = (v: number) => `${v.toFixed(1)} s`;
 
-export function Inspector({ clip, media, fps }: { clip: Clip; media: Media | undefined; fps: number }) {
+/** One input per parameter of a graphic; sent when the field is left or Enter pressed. */
+function Params({ clip, info, set }: { clip: Clip; info: GraphicInfo; set: (params: Record<string, string | number>) => void }) {
+  return Object.entries(info.params).map(([key, fallback]) => {
+    const value = clip.params[key] ?? fallback;
+    const label = key.charAt(0).toUpperCase() + key.slice(1);
+    const commit = (text: string) => {
+      const next = typeof fallback === "number" ? Number(text.replace(",", ".")) : text;
+      if (next !== value && !Number.isNaN(next)) set({ [key]: next });
+    };
+    const color = typeof fallback === "string" && /^#[0-9a-f]{6}$/i.test(fallback);
+    return (
+      <label className="field" key={`${clip.id}:${key}:${value}`}>
+        <span>{label}</span>
+        {color ? (
+          <input type="color" defaultValue={String(value)} onBlur={(e) => commit(e.target.value)} />
+        ) : (
+          <input
+            type={typeof fallback === "number" ? "number" : "text"}
+            step={typeof fallback === "number" && Math.abs(fallback) <= 1 ? 0.05 : 1}
+            defaultValue={String(value)}
+            onBlur={(e) => commit(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && commit(e.currentTarget.value)}
+          />
+        )}
+      </label>
+    );
+  });
+}
+
+export function Inspector({ clip, media, info, fps }: { clip: Clip; media: Media | undefined; info: GraphicInfo | undefined; fps: number }) {
   const set = (props: Record<string, unknown>) => void run({ cmd: "set_clip", clip: clip.id, ...props });
   const transition = (id: string | null, duration?: number) =>
     void run({ cmd: "set_transition", clip: clip.id, transition: id, duration });
@@ -53,7 +83,12 @@ export function Inspector({ clip, media, fps }: { clip: Clip; media: Media | und
 
   return (
     <div className="inspector">
-      <span className="clip-name" title={media?.path}>{media?.name ?? clip.media}</span>
+      <span className="clip-name" title={media?.path}>{info?.name ?? media?.name ?? clip.media}</span>
+      {info && (
+        <Dropdown label="Inhalt" className="primary">
+          {() => <Params clip={clip} info={info} set={(params) => set({ params })} />}
+        </Dropdown>
+      )}
       {media?.hasAudio && (
         <Dropdown label="Ton">
           {() => (
@@ -93,7 +128,7 @@ export function Inspector({ clip, media, fps }: { clip: Clip; media: Media | und
           )}
         </Dropdown>
       )}
-      {media?.kind !== "image" && (
+      {media && media.kind !== "image" && media.kind !== "graphic" && (
         <Dropdown label={clip.speed === 1 ? "Tempo" : `Tempo ${clip.speed}×`}>
           {() => (
             <div className="row">

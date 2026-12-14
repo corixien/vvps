@@ -34,13 +34,13 @@ pub fn tools() -> Value {
             json!({}), &[]),
         tool("edit",
             "Schneidet die Timeline. commands ist eine Liste; alle zusammen oder keiner, ein Rückgängig-Schritt. Zeiten in Sekunden. Befehle:\n\
-             {cmd:'add_clip', media, track?, at?, offset?, duration?, insert?} – Quelle ab offset. Ohne at ans Ende der Spur. insert:true schiebt Folgendes nach hinten.\n\
+             {cmd:'add_clip', media, track?, at?, offset?, duration?, insert?, params?} – Quelle ab offset. Ohne at ans Ende der Spur. insert:true schiebt Folgendes nach hinten. Titel und Grafiken haben media 'g:…', Texte in params (siehe list_graphics); ohne track kommen sie in eine freie Spur darüber.\n\
              {cmd:'split', at, clip?}\n\
              {cmd:'trim', clip, start?, end?, ripple?} – neue Kanten auf der Timeline; ripple zieht Folgendes nach.\n\
              {cmd:'move', clip, at?, track?}\n\
              {cmd:'delete', clip, ripple?} – ripple schließt die Lücke.\n\
              {cmd:'cut_range', from, to} – Zeitbereich auf allen Spuren herausschneiden und Lücke schließen.\n\
-             {cmd:'set_clip', clip, volume? (0-4), opacity? (0-1), scale?, x?, y? (Anteil des Bildes), rotation? (Grad), speed? (0.1-16), brightness? (-1..1), contrast?, saturation? (1 = normal), fit? ('cover'|'contain'), fade_in?, fade_out? (Sekunden)}\n\
+             {cmd:'set_clip', clip, volume? (0-4), opacity? (0-1), scale?, x?, y? (Anteil des Bildes), rotation? (Grad), speed? (0.1-16), brightness? (-1..1), contrast?, saturation? (1 = normal), fit? ('cover'|'contain'), fade_in?, fade_out? (Sekunden), params? (Grafiken; null = Vorgabe)}\n\
              {cmd:'set_transition', clip, transition, duration?} – Übergang in diesen Clip hinein; transition:null entfernt.\n\
              {cmd:'add_track', kind:'video'|'audio'}  {cmd:'set_track', track, muted?, hidden?}\n\
              {cmd:'add_marker', at, text}  {cmd:'update_marker', id, text?, done?}  {cmd:'remove_marker', id}\n\
@@ -52,6 +52,12 @@ pub fn tools() -> Value {
             json!({"media":{"type":"string"},"times":times}), &["media","times"]),
         tool("view_frames", "So sieht die fertige Timeline zu diesen Zeiten aus (mit Übergängen und Effekten).",
             json!({"times":times}), &["times"]),
+        tool("list_graphics",
+            "Alle Titel und Grafiken mit ihren params und Vorgaben. Vorlagen liegen als Code in grafiken/.",
+            json!({}), &[]),
+        tool("save_graphic",
+            "Eigene Grafik schreiben oder ändern und als Bild prüfen. name: Kleinbuchstaben und -. code: JavaScript, das graphic({name, description, params, draw(ctx, t, params, info)}) aufruft; ctx ist ein Canvas2D-Kontext mit transparentem Grund, kurze Bildseite = 1080. Vorher den Skill grafiken lesen.",
+            json!({"name":{"type":"string"},"code":{"type":"string"}}), &["name","code"]),
         tool("seek", "Abspielposition des Menschen setzen, um ihm eine Stelle zu zeigen.",
             json!({"time":number}), &["time"]),
         tool("list_transitions", "Alle Übergänge mit id, Gruppe (ruhig/edit) und üblicher Länge.", json!({}), &[]),

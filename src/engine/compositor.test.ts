@@ -16,6 +16,7 @@ const media: Media = {
   preview: "p.mp4",
   full: "v.mp4",
   error: null,
+  revision: 0,
 };
 
 const clip = (id: string, start: number, extra: Partial<Clip> = {}): Clip => ({
@@ -38,6 +39,7 @@ const clip = (id: string, start: number, extra: Partial<Clip> = {}): Clip => ({
   fadeIn: 0,
   fadeOut: 0,
   transition: null,
+  params: {},
   ...extra,
 });
 
@@ -88,6 +90,15 @@ describe("layersAt", () => {
     const [layer] = layersAt(p, 5);
     expect(layer?.kind === "clip" && layer.view.look.alpha).toBe(0.5);
     expect(soundsAt(p, 5)[0]?.volume).toBeCloseTo(0.4);
+  });
+});
+
+describe("graphics", () => {
+  it("run on their own clock for the whole clip", () => {
+    const p = project([], [clip("t", 30, { media: "g", duration: 90, params: { titel: "x" } })]);
+    p.media.push({ ...media, id: "g", kind: "graphic", duration: 0, hasAudio: false });
+    const [layer] = layersAt(p, 75);
+    expect(layer?.kind === "clip" && [layer.view.time, layer.view.duration]).toEqual([1.5, 3]);
   });
 });
 

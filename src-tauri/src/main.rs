@@ -5,6 +5,7 @@ mod audio;
 mod commands;
 mod describe;
 mod editor;
+mod graphics;
 mod mcp;
 mod media;
 mod model;
@@ -65,6 +66,7 @@ fn main() {
             api::new_project,
             api::set_ui,
             api::answer_frame,
+            api::graphic_source,
             api::export,
             api::export_chunk,
             api::export_progress,

@@ -4,6 +4,7 @@
 use std::sync::LazyLock;
 
 use serde::Deserialize;
+use serde_json::{Map, Value};
 
 use crate::model::{Clip, Fit, Marker, MediaKind, Project, Track, TrackKind, Transition};
 
@@ -39,6 +40,7 @@ pub enum Command {
         duration: Option<f64>,
         #[serde(default)]
         insert: bool,
+        params: Option<Map<String, Value>>,
     },
     Split {
         at: f64,
@@ -80,6 +82,7 @@ pub enum Command {
         fit: Option<Fit>,
         fade_in: Option<f64>,
         fade_out: Option<f64>,
+        params: Option<Map<String, Value>>,
     },
     SetTransition {
         clip: String,
@@ -147,7 +150,7 @@ fn source_length(project: &Project, media: &str) -> Result<Option<f64>, String> 
         .iter()
         .find(|m| m.id == media)
         .ok_or_else(|| format!("Medium {media} gibt es nicht"))?;
-    Ok((m.kind != MediaKind::Image).then_some(m.duration))
+    Ok((!matches!(m.kind, MediaKind::Image | MediaKind::Graphic)).then_some(m.duration))
 }
 
 fn check_free(track: &Track, clip: &Clip) -> Result<(), String> {
@@ -159,6 +162,35 @@ fn check_free(track: &Track, clip: &Clip) -> Result<(), String> {
         Some(c) => Err(format!("Platz auf {} ist von Clip {} belegt", track.id, c.id)),
         None => Ok(()),
     }
+}
+
+/// Merges the given values into the clip; `null` goes back to the default.
+fn set_params(project: &Project, clip: &mut Clip, params: Map<String, Value>) -> Result<(), String> {
+    let graphic = project.media.iter().any(|m| m.id == clip.media && m.kind == MediaKind::Graphic);
+    if !graphic {
+        return Err("params gibt es nur bei Grafiken".into());
+    }
+    for (key, value) in params {
+        match value {
+            Value::Null => clip.params.remove(&key),
+            Value::String(_) | Value::Number(_) => clip.params.insert(key, value),
+            _ => return Err(format!("params.{key}: nur Text oder Zahl")),
+        };
+    }
+    Ok(())
+}
+
+/// The topmost video track that is free there, or a new one above.
+fn free_video_track(project: &mut Project, start: u32, end: u32) -> usize {
+    let free = project.timeline.tracks.iter().position(|t| {
+        t.kind == TrackKind::Video && t.clips.iter().all(|c| c.end() <= start || c.start >= end)
+    });
+    free.unwrap_or_else(|| {
+        let n = 1 + project.timeline.tracks.iter().filter(|t| t.kind == TrackKind::Video).count();
+        let track = Track { id: format!("V{n}"), kind: TrackKind::Video, muted: false, hidden: false, clips: Vec::new() };
+        project.timeline.tracks.insert(0, track);
+        0
+    })
 }
 
 fn sort(track: &mut Track) {
@@ -199,11 +231,20 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
     let fps = project.timeline.fps;
     let secs = |f: u32| f as f64 / fps as f64;
     match command {
-        Command::AddClip { media, track, at, offset, duration, insert } => {
+        Command::AddClip { media, track, at, offset, duration, insert, params } => {
             let length = source_length(project, &media)?;
             let kind = project.media.iter().find(|m| m.id == media).map(|m| m.kind);
-            let wanted = if kind == Some(MediaKind::Audio) { "A1" } else { "V1" };
-            let t = track_index(project, track.as_deref().unwrap_or(wanted))?;
+            let graphic = kind == Some(MediaKind::Graphic);
+            let t = match track {
+                Some(id) => track_index(project, &id)?,
+                // Graphics lie above the picture, wherever there is room.
+                None if graphic => {
+                    let start = frames(at.unwrap_or(0.0), fps)?;
+                    let end = start + frames(duration.unwrap_or(4.0), fps)?.max(1);
+                    free_video_track(project, start, end)
+                }
+                None => track_index(project, if kind == Some(MediaKind::Audio) { "A1" } else { "V1" })?,
+            };
             if (project.timeline.tracks[t].kind == TrackKind::Audio) != (kind == Some(MediaKind::Audio)) {
                 return Err("Ton gehört auf A-Spuren, Bild und Video auf V-Spuren".into());
             }
@@ -212,13 +253,14 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             if available.is_some_and(|a| a <= 0.0) {
                 return Err("offset liegt hinter dem Ende der Quelle".into());
             }
-            let seconds = duration.or(available).unwrap_or(5.0);
+            let seconds = duration.or(available).unwrap_or(if graphic { 4.0 } else { 5.0 });
             let seconds = available.map_or(seconds, |a| seconds.min(a));
             let start = match at {
                 Some(at) => frames(at, fps)?,
+                None if graphic => 0,
                 None => project.timeline.tracks[t].clips.last().map_or(0, Clip::end),
             };
-            let clip = Clip {
+            let mut clip = Clip {
                 id: project.fresh_id("c"),
                 media,
                 start,
@@ -226,6 +268,9 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
                 offset,
                 ..Clip::default()
             };
+            if let Some(params) = params {
+                set_params(project, &mut clip, params)?;
+            }
             if insert {
                 if let Some(i) = project.timeline.tracks[t]
                     .clips
@@ -383,6 +428,7 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             fit,
             fade_in,
             fade_out,
+            params,
         } => {
             let (t, i) = find(project, &clip)?;
             let mut c = project.timeline.tracks[t].clips[i].clone();
@@ -401,6 +447,9 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             set(&mut c.brightness, brightness, -1.0, 1.0);
             set(&mut c.contrast, contrast, 0.0, 3.0);
             set(&mut c.saturation, saturation, 0.0, 3.0);
+            if let Some(params) = params {
+                set_params(project, &mut c, params)?;
+            }
             if let Some(fit) = fit {
                 c.fit = fit;
             }
@@ -545,6 +594,7 @@ mod tests {
             preview: None,
             full: None,
             error: None,
+            revision: 0,
         });
         p
     }
@@ -622,6 +672,25 @@ mod tests {
         let mut p = project();
         let err = run(&mut p, serde_json::json!({"cmd":"add_clip","media":"v","durration":2}));
         assert!(err.unwrap_err().contains("durration"));
+    }
+
+    #[test]
+    fn graphics_go_above_the_picture_and_take_params() {
+        let mut p = project();
+        p.media.push(Media { id: "g:titel".into(), kind: MediaKind::Graphic, duration: 0.0, ..p.media[0].clone() });
+        run(&mut p, serde_json::json!({"cmd":"add_clip","media":"v"})).unwrap();
+        for _ in 0..3 {
+            run(&mut p, serde_json::json!({"cmd":"add_clip","media":"g:titel","at":1,"params":{"titel":"Hallo"}})).unwrap();
+        }
+        // V2, then two new tracks above, because V1 holds the video.
+        let ids: Vec<&str> = p.timeline.tracks.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["V4", "V3", "V2", "V1", "A1", "A2"]);
+        let clip = p.timeline.tracks[2].clips[0].clone();
+        assert_eq!((clip.start, clip.end(), &clip.params["titel"]), (30, 150, &serde_json::json!("Hallo")));
+        run(&mut p, serde_json::json!({"cmd":"set_clip","clip":clip.id,"params":{"titel":null,"akzent":"#fff"}})).unwrap();
+        assert_eq!(p.timeline.tracks[2].clips[0].params.keys().collect::<Vec<_>>(), ["akzent"]);
+        let video = p.timeline.tracks[3].clips[0].id.clone();
+        assert!(run(&mut p, serde_json::json!({"cmd":"set_clip","clip":video,"params":{"a":1}})).is_err());
     }
 
     #[test]

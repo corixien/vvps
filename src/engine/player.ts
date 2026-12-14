@@ -2,6 +2,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { clipEnd, type Clip, type Media, type Project } from "../types";
 import type { Compositor, DrawLayer, Picture, Source } from "./compositor";
+import { graphicFor } from "./graphics";
 import { layersAt, soundsAt, sourceTime, viewsOf, type View } from "./timeline";
 
 interface Element {
@@ -11,11 +12,49 @@ interface Element {
 
 const fileOf = (media: Media) => media.preview;
 
+/** The latest frame of a graphic clip; the next one is drawn in the background. */
+interface Drawing {
+  key: string;
+  bitmap: ImageBitmap | null;
+  busy: boolean;
+}
+
 export class Player {
   private elements = new Map<string, Element>();
   private waitingSince = 0;
+  private drawings = new Map<string, Drawing>();
 
-  constructor(private compositor: Compositor) {}
+  constructor(
+    private compositor: Compositor,
+    private report: (error: unknown) => void,
+  ) {}
+
+  private graphic(view: View): Picture | null {
+    let drawing = this.drawings.get(view.clip.id);
+    if (!drawing) this.drawings.set(view.clip.id, (drawing = { key: "", bitmap: null, busy: false }));
+    const { width, height } = this.compositor.canvas;
+    const { time: t, duration } = view;
+    const params = view.clip.params;
+    const key = JSON.stringify([view.media.revision, t.toFixed(3), duration, params, width, height]);
+    if (drawing.key !== key && !drawing.busy) {
+      const target = drawing;
+      target.busy = true;
+      graphicFor(view.media)
+        .render({ t, duration, params, width, height })
+        .then((bitmap) => {
+          target.bitmap?.close();
+          target.bitmap = bitmap;
+        })
+        // A broken graphic is reported once and retried only when something changes.
+        .catch(this.report)
+        .finally(() => {
+          target.key = key;
+          target.busy = false;
+        });
+    }
+    const image = drawing.bitmap;
+    return image && { image, width: image.width, height: image.height };
+  }
 
   private element(clip: Clip, media: Media): Element | null {
     const file = fileOf(media);
@@ -84,6 +123,11 @@ export class Player {
       const source = media.get(clip.media);
       const near = clipEnd(clip) >= frame - fps && clip.start <= frame + fps * 2;
       if (!source || !(near || active.has(clip.id))) continue;
+      if (source.kind === "graphic") {
+        graphicFor(source);
+        keep.add(clip.id);
+        continue;
+      }
       const entry = this.element(clip, source);
       if (!entry) continue;
       const key = source.kind === "image" ? `image:${source.id}` : clip.id;
@@ -111,12 +155,19 @@ export class Player {
       }
     }
     for (const key of this.elements.keys()) if (!keep.has(key)) this.drop(key);
+    for (const [key, drawing] of this.drawings) {
+      if (keep.has(key)) continue;
+      drawing.bitmap?.close();
+      this.drawings.delete(key);
+    }
 
     let missing = false;
     const source = (view: View | null): Source | null => {
       if (!view) return null;
-      const picture = this.picture(view);
-      if (!picture) missing = true;
+      const graphic = view.media.kind === "graphic";
+      const picture = graphic ? this.graphic(view) : this.picture(view);
+      // A graphic that is not ready must not freeze the video below it.
+      if (!picture && !graphic) missing = true;
       return picture && { picture, look: view.look };
     };
     const drawn: DrawLayer[] = [];
@@ -142,5 +193,7 @@ export class Player {
 
   dispose() {
     for (const key of [...this.elements.keys()]) this.drop(key);
+    for (const drawing of this.drawings.values()) drawing.bitmap?.close();
+    this.drawings.clear();
   }
 }

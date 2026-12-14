@@ -3,6 +3,14 @@
 Ein Windows-Videoeditor, in dem [Claude Code](https://claude.com/claude-code) das Video schneidet,
 während man live zuschaut und jederzeit selbst eingreifen kann.
 
+## Titel und Grafiken
+
+Im Menü **Titel** liegen animierte Vorlagen (Titel, Bauchbinde, Untertitel Wort für Wort,
+Stichpunkte, Balkendiagramm, Zahl, Markierung, Kapitel). Texte und Farben ändert man beim
+ausgewählten Clip unter **Inhalt**. Claude kann eigene Grafiken schreiben. Jede ist eine kleine
+JavaScript-Datei in `grafiken/` im Projektordner und läuft abgeschottet, ohne Zugriff auf App
+oder Netz.
+
 ## Starten
 
 Voraussetzungen: Windows 10/11 mit WebView2, [Rust](https://rustup.rs) mit den MSVC-Build-Tools,

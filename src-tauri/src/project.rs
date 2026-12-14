@@ -4,7 +4,8 @@ use std::path::Path;
 
 use serde_json::json;
 
-const FILES: [(&str, &str); 5] = [
+const FILES: [(&str, &str); 6] = [
+    (".claude/skills/grafiken/SKILL.md", include_str!("../templates/grafiken.md")),
     ("CLAUDE.md", include_str!("../templates/CLAUDE.md")),
     (".claude/skills/schnitt/SKILL.md", include_str!("../templates/schnitt.md")),
     (".claude/skills/shorts/SKILL.md", include_str!("../templates/shorts.md")),

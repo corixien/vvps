@@ -160,6 +160,7 @@ mod tests {
             preview: None,
             full: None,
             error: None,
+            revision: 0,
         });
         let clip = |id: &str, start| Clip {
             id: id.into(),

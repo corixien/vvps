@@ -17,6 +17,7 @@ import {
 } from "mediabunny";
 import { projectLength, type Media, type Project } from "../types";
 import { Compositor, type DrawLayer, type Picture, type Source } from "./compositor";
+import { graphicFor } from "./graphics";
 import { layersAt, viewsOf, type Layer, type View } from "./timeline";
 
 type Quality = "full" | "preview";
@@ -67,8 +68,14 @@ async function draw(
   });
   compositor.render(drawn);
   for (const found of pictures.values()) {
-    if (found?.image instanceof VideoFrame) found.image.close();
+    if (found?.image instanceof VideoFrame || found?.image instanceof ImageBitmap) found.image.close();
   }
+}
+
+async function drawGraphic(view: View, width: number, height: number): Promise<Picture> {
+  const { time: t, duration } = view;
+  const image = await graphicFor(view.media).render({ t, duration, params: view.clip.params, width, height });
+  return { image, width, height };
 }
 
 function toPicture(sample: VideoSample | null): Picture | null {
@@ -89,6 +96,7 @@ export async function renderStill(project: Project, seconds: number, size = 960)
   try {
     await draw(new Compositor(canvas), layersAt(project, seconds * project.fps), async (view) => {
       if (view.media.kind === "image") return openImage(view.media);
+      if (view.media.kind === "graphic") return drawGraphic(view, canvas.width, canvas.height);
       let video = videos.get(view.media.id);
       if (!video) {
         video = await openVideo(view.media, "preview");
@@ -136,6 +144,7 @@ export async function renderVideo(
   const images = new Map<string, Picture>();
 
   const picture = async (view: View) => {
+    if (view.media.kind === "graphic") return drawGraphic(view, canvas.width, canvas.height);
     if (view.media.kind === "image") {
       let image = images.get(view.media.id);
       if (!image) images.set(view.media.id, (image = await openImage(view.media)));
@@ -177,4 +186,19 @@ export async function renderVideo(
   } finally {
     for (const id of [...streams.keys()]) await close(id);
   }
+}
+
+/** A graphic on its own over grey, at `seconds` of a four second clip. */
+export async function renderGraphic(project: Project, media: Media, seconds = 2): Promise<Blob> {
+  const factor = 960 / Math.max(project.width, project.height);
+  const width = Math.round(project.width * factor);
+  const height = Math.round(project.height * factor);
+  const bitmap = await graphicFor(media).render({ t: seconds, duration: 4, params: {}, width, height });
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#4a5568";
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 });
 }

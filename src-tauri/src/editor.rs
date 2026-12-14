@@ -13,9 +13,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::{Command, TRANSITIONS};
 use crate::mcp::Content;
-use crate::model::{Media, Project};
+use crate::model::{Media, MediaKind, Project};
 use crate::store::Store;
-use crate::{audio, describe, media, project, pty};
+use crate::{audio, describe, graphics, media, project, pty};
 
 #[derive(Default)]
 pub struct Ui {
@@ -123,8 +123,15 @@ pub fn activate(app: &AppHandle) -> Result<(), String> {
         (store.dir.clone(), store.project.media.clone())
     };
     project::prepare(&dir, editor.port, &editor.token)?;
+    graphics::install(&dir)?;
+    {
+        let mut store = lock(&editor.store);
+        if graphics::scan(&mut store.project, &dir) {
+            store.save()?;
+        }
+    }
     remember(app, &dir);
-    for item in media {
+    for item in media.into_iter().filter(|m| m.kind != MediaKind::Graphic) {
         allow_files(app, &item);
         let missing = |p: &Option<String>| p.as_ref().is_none_or(|p| !Path::new(p).is_file());
         if item.error.is_none() && (missing(&item.preview) || missing(&item.full)) {
@@ -239,16 +246,85 @@ pub fn history(app: &AppHandle, redo: bool, steps: u32) -> Result<u32, String> {
     Ok(done)
 }
 
-/// Asks the window to render the timeline at `time` as a JPEG.
-fn frame(app: &AppHandle, time: f64) -> Result<Vec<u8>, String> {
+/// Asks the window for something only it can do (rendering) and waits.
+fn ask_window(app: &AppHandle, event: &str, mut payload: Value) -> Result<Vec<u8>, String> {
     let editor = editor(app);
     let id = editor.next_request.fetch_add(1, Ordering::Relaxed);
     let (send, receive) = mpsc::channel();
     lock(&editor.frames).insert(id, send);
-    app.emit("frame-request", json!({"id": id, "time": time})).map_err(|e| e.to_string())?;
+    payload["id"] = json!(id);
+    app.emit(event, payload).map_err(|e| e.to_string())?;
     let result = receive.recv_timeout(Duration::from_secs(45));
     lock(&editor.frames).remove(&id);
-    result.map_err(|_| "das Editorfenster hat kein Bild geliefert".to_string())?
+    result.map_err(|_| "das Editorfenster hat nicht geantwortet".to_string())?
+}
+
+fn frame(app: &AppHandle, time: f64) -> Result<Vec<u8>, String> {
+    ask_window(app, "frame-request", json!({ "time": time }))
+}
+
+pub fn graphic_source(app: &AppHandle, id: &str) -> Result<String, String> {
+    let editor = editor(app);
+    let dir = lock(&editor.store).dir.clone();
+    let name = id.strip_prefix("g:").ok_or("keine Grafik")?;
+    std::fs::read_to_string(graphics::file(&dir, name)?).map_err(|e| format!("Grafik {name}: {e}"))
+}
+
+fn list_graphics(app: &AppHandle) -> Vec<String> {
+    let media: Vec<Media> = lock(&editor(app).store).project.media.clone();
+    media
+        .iter()
+        .filter(|m| m.kind == MediaKind::Graphic)
+        .map(|m| {
+            let info = ask_window(app, "graphic-info", json!({ "media": m.id }))
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+            format!("{} {}", m.id, info.unwrap_or_else(|e| format!("FEHLER: {e}")))
+        })
+        .collect()
+}
+
+/// Makes the window load the graphic again.
+fn reload_graphic(app: &AppHandle) -> Result<(), String> {
+    {
+        let editor = editor(app);
+        let mut store = lock(&editor.store);
+        let dir = store.dir.clone();
+        if graphics::scan(&mut store.project, &dir) {
+            store.save()?;
+        }
+    }
+    publish(app);
+    Ok(())
+}
+
+/// Writes a graphic and draws it once. A broken one is not kept.
+fn save_graphic(app: &AppHandle, name: &str, code: &str) -> Result<Vec<Content>, String> {
+    if code.len() > 200_000 {
+        return Err("Grafik ist zu groß".into());
+    }
+    let dir = lock(&editor(app).store).dir.clone();
+    let path = graphics::file(&dir, name)?;
+    let previous = std::fs::read_to_string(&path).ok();
+    std::fs::write(&path, code).map_err(|e| e.to_string())?;
+    let id = graphics::id(name);
+    reload_graphic(app)?;
+    match ask_window(app, "graphic-check", json!({ "media": id })) {
+        Ok(picture) => Ok(vec![
+            Content::Text(format!("Gespeichert als {id}. So sieht sie nach 2 Sekunden aus:")),
+            Content::Jpeg(picture),
+        ]),
+        Err(error) => {
+            match previous {
+                Some(code) => std::fs::write(&path, code).map_err(|e| e.to_string())?,
+                None => {
+                    let _ = std::fs::remove_file(&path);
+                    lock(&editor(app).store).project.media.retain(|m| m.id != id);
+                }
+            }
+            reload_graphic(app)?;
+            Err(format!("Nicht gespeichert: {error}"))
+        }
+    }
 }
 
 pub fn answer_frame(app: &AppHandle, id: u64, result: Result<Vec<u8>, String>) {
@@ -431,6 +507,12 @@ pub fn tool(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             }
             Ok(content)
         }
+        "list_graphics" => text(list_graphics(app).join("\n")),
+        "save_graphic" => save_graphic(
+            app,
+            args["name"].as_str().unwrap_or_default(),
+            args["code"].as_str().ok_or("code: JavaScript der Grafik")?,
+        ),
         "seek" => {
             let time = args["time"].as_f64().ok_or("time: Sekunden")?.max(0.0);
             app.emit("seek", time).map_err(|e| e.to_string())?;

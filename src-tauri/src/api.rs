@@ -73,7 +73,13 @@ fn bytes<'a>(request: &'a Request<'_>) -> Result<&'a [u8], String> {
     }
 }
 
-/// Body: the JPEG, or an error text when `x-error` is set.
+/// The code of a graphic, for the window to run in a worker.
+#[tauri::command]
+pub fn graphic_source(app: AppHandle, id: String) -> Result<String, String> {
+    editor::graphic_source(&app, &id)
+}
+
+/// Body: the answer (JPEG or JSON), or an error text when `x-error` is set.
 #[tauri::command]
 pub fn answer_frame(app: AppHandle, request: Request<'_>) -> Result<(), String> {
     let id = header(&request, "x-id").and_then(|v| v.parse().ok()).ok_or("x-id fehlt")?;

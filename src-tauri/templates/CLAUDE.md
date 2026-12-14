@@ -12,6 +12,8 @@ deiner Änderungen sofort in Vorschau und Timeline und kann selbst eingreifen.
 - Fasse zusammengehörige Schritte in einem `edit`-Aufruf zusammen: ein Rückgängig-Schritt.
 - Kontrolliere Übergänge und Bildaufbau mit `view_frames`.
 - „Das hier“ meint den ausgewählten Clip oder die Abspielposition aus `get_project`.
+- Titel, Bauchbinden und Erklärgrafiken: `list_graphics`, dann `add_clip` mit `media: "g:…"` und
+  `params`. Für eigene Grafiken den Skill `grafiken` nutzen.
 - Marker sind Arbeitsaufträge. Erledigte mit `update_marker` und `done: true` abhaken.
 - Exportiere nur, wenn der Mensch das will.
 

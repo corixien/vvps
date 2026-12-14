@@ -8,6 +8,8 @@ pub enum MediaKind {
     Video,
     Audio,
     Image,
+    /// Titles and diagrams drawn by code.
+    Graphic,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +44,9 @@ pub struct Media {
     /// Full quality file the webview can decode (the original if possible).
     pub full: Option<String>,
     pub error: Option<String>,
+    /// Fingerprint of a graphic's code, so the window reloads it when it changes.
+    #[serde(default)]
+    pub revision: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -77,6 +82,8 @@ pub struct Clip {
     pub fade_out: u32,
     /// Transition from the clip before (or from black) into this one.
     pub transition: Option<Transition>,
+    /// Texts, colours and numbers of a graphic.
+    pub params: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for Clip {
@@ -101,6 +108,7 @@ impl Default for Clip {
             fade_in: 0,
             fade_out: 0,
             transition: None,
+            params: serde_json::Map::new(),
         }
     }
 }

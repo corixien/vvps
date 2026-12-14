@@ -136,6 +136,9 @@ aside { grid-area: claude; min-height: 0; background: var(--terminal); padding: 
 .row { display: flex; flex-wrap: wrap; gap: 6px; }
 .slider { display: grid; grid-template-columns: 92px 1fr 48px; align-items: center; gap: 8px; }
 .slider output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.field { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 8px; }
+.field input { font: inherit; min-width: 0; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; user-select: text; }
+.field input[type="color"] { width: 48px; height: 30px; padding: 2px; cursor: pointer; }
 
 /* Media list */
 .media { display: flex; flex-direction: column; gap: 8px; padding: 8px; min-height: 0; }
@@ -214,6 +217,7 @@ aside { grid-area: claude; min-height: 0; background: var(--terminal); padding: 
 }
 @keyframes appear { from { opacity: 0; scale: 0.94; } }
 .clip.audio { background: var(--clip-audio); }
+.clip.graphic { background: var(--blue); color: #0f1620; }
 .clip.selected { border-color: var(--accent); }
 .clip.dragging { transition: none; opacity: 0.85; cursor: grabbing; z-index: 2; }
 .clip.touched { animation: touched 1.6s var(--ease); }

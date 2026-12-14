@@ -5,8 +5,9 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, fail, onError, run } from "./core";
 import { Compositor } from "./engine/compositor";
+import { graphicFor, type GraphicInfo } from "./engine/graphics";
 import { Player } from "./engine/player";
-import { renderStill, renderVideo } from "./engine/render";
+import { renderGraphic, renderStill, renderVideo } from "./engine/render";
 import { timecode } from "./engine/timeline";
 import { TRANSITIONS } from "./engine/transitions";
 import { clipEnd, projectLength, type EditorState, type ExportStatus, type Media, type Project } from "./types";
@@ -102,18 +103,33 @@ export function App() {
     on<number>("seek", (seconds) => seek(Math.round(seconds * (current.current?.project.fps ?? 30))));
     on<ExportStatus>("export", setExporting);
 
-    on<{ id: number; time: number }>("frame-request", async ({ id, time }) => {
+    /** The core asks for something only the window can do. */
+    const answer = async (id: number, work: () => Promise<Blob | string>) => {
       const headers: Record<string, string> = { "x-id": String(id) };
       let body: Uint8Array;
       try {
-        const blob = await renderStill(current.current!.project, time);
-        body = new Uint8Array(await blob.arrayBuffer());
+        const result = await work();
+        body = typeof result === "string" ? new TextEncoder().encode(result) : new Uint8Array(await result.arrayBuffer());
       } catch (error) {
         headers["x-error"] = "1";
         body = new TextEncoder().encode(String(error));
       }
       await invoke("answer_frame", body, { headers }).catch(fail);
-    });
+    };
+    const graphicMedia = (id: string) => {
+      const found = current.current!.project.media.find((m) => m.id === id);
+      if (!found) throw new Error(`Grafik ${id} gibt es nicht`);
+      return found;
+    };
+    on<{ id: number; time: number }>("frame-request", ({ id, time }) =>
+      void answer(id, () => renderStill(current.current!.project, time)),
+    );
+    on<{ id: number; media: string }>("graphic-info", ({ id, media }) =>
+      void answer(id, async () => JSON.stringify(await graphicFor(graphicMedia(media)).info)),
+    );
+    on<{ id: number; media: string }>("graphic-check", ({ id, media }) =>
+      void answer(id, () => renderGraphic(current.current!.project, graphicMedia(media))),
+    );
 
     on("export-request", async () => {
       setPlaying(false);
@@ -147,7 +163,7 @@ export function App() {
   const ready = state !== null;
   useEffect(() => {
     if (!ready) return;
-    player.current = new Player(new Compositor(canvas.current!));
+    player.current = new Player(new Compositor(canvas.current!), fail);
     return () => player.current?.dispose();
   }, [ready]);
 
@@ -193,6 +209,29 @@ export function App() {
 
   const clip = project?.tracks.flatMap((t) => t.clips).find((c) => c.id === selected);
   const at = seconds;
+
+  // Names of the graphics for the menu; re-read when one is saved.
+  const graphics = project?.media.filter((m) => m.kind === "graphic") ?? [];
+  const graphicsKey = graphics.map((m) => `${m.path}@${m.revision}`).join();
+  const [infos, setInfos] = useState<Record<string, GraphicInfo>>({});
+  useEffect(() => {
+    let stale = false;
+    void Promise.all(
+      graphics.map((m) => graphicFor(m).info.then((info) => [m.id, info] as const, () => null)),
+    ).then((list) => !stale && setInfos(Object.fromEntries(list.filter((e) => e !== null))));
+    return () => {
+      stale = true;
+    };
+  }, [graphicsKey]);
+
+  const addGraphic = async (media: Media) => {
+    const said = await run({ cmd: "add_clip", media: media.id, at: seconds });
+    const id = said?.[0]?.match(/Clip (\w+)/)?.[1];
+    if (!id) return;
+    setSelected(id);
+    // At its first frame a title is still invisible, so show it arrived.
+    seek(frameRef.current + Math.round((current.current?.project.fps ?? 30) * 1.5));
+  };
 
   const togglePlay = () => {
     if (!playing && frameRef.current >= length - 1) seek(0);
@@ -320,6 +359,15 @@ export function App() {
             ]}
           />
           <Menu
+            label="Titel"
+            items={[
+              { heading: "An der Abspielposition einfügen" },
+              ...graphics.map((m) => ({ label: infos[m.id]?.name ?? m.name, run: () => void addGraphic(m) })),
+              "line",
+              { heading: "Eigene Grafiken? Frag Claude." },
+            ]}
+          />
+          <Menu
             label="Übergänge"
             items={[
               { heading: clip ? "In den ausgewählten Clip" : "Erst einen Clip auswählen" },
@@ -360,7 +408,7 @@ export function App() {
 
       <div className="work">
         <div className={showMedia ? "upper with-media" : "upper"}>
-          {showMedia && <MediaPanel media={project.media} add={addMedia} startDrag={startDrag} importFiles={() => void importFiles()} />}
+          {showMedia && <MediaPanel media={project.media.filter((m) => m.kind !== "graphic")} add={addMedia} startDrag={startDrag} importFiles={() => void importFiles()} />}
           <section className="preview">
             <div className="frame">
               <canvas ref={canvas} width={even(project.width)} height={even(project.height)} />
@@ -380,7 +428,7 @@ export function App() {
         </div>
         <div className="tools">
           {clip ? (
-            <Inspector clip={clip} media={project.media.find((m) => m.id === clip.media)} fps={project.fps} />
+            <Inspector clip={clip} media={project.media.find((m) => m.id === clip.media)} info={infos[clip.media]} fps={project.fps} />
           ) : (
             <span className="hint">Clip anklicken, um ihn zu bearbeiten.</span>
           )}
@@ -390,7 +438,7 @@ export function App() {
           <button onClick={marker} title="M">Anmerkung</button>
           <input type="range" aria-label="Zoom der Timeline" min={4} max={200} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
         </div>
-        <Timeline project={project} frame={frame} selected={selected} touched={touched} zoom={zoom} setZoom={setZoom} seek={seek} select={setSelected} />
+        <Timeline project={project} frame={frame} selected={selected} touched={touched} labels={infos} zoom={zoom} setZoom={setZoom} seek={seek} select={setSelected} />
       </div>
 
       <aside hidden={!showClaude}>

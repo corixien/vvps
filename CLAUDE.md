@@ -11,6 +11,8 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 - `src-tauri/src/commands.rs` – alle Schnittbefehle; `store.rs` – Speichern, Rückgängig
 - `src-tauri/src/editor.rs` – laufender Editor und die MCP-Werkzeuge; `mcp.rs` – Protokoll
 - `src-tauri/templates/` – CLAUDE.md und Skills, die in jedes Videoprojekt geschrieben werden
+- `src-tauri/graphics/` – Grafik-Vorlagen; `graphics.rs` legt sie in jedes Projekt
+- `src/engine/graphics.ts`, `graphicRuntime.js` – Grafiken im abgeschotteten Worker
 - `src/engine/` – welche Clips sichtbar sind (`timeline.ts`), Bild (`compositor.ts`),
   Vorschau (`player.ts`), Export und Standbilder (`render.ts`)
 
@@ -28,13 +30,15 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 - Vorschau und Export nutzen denselben Compositor. Der Export rendert nur das Bild im Fenster,
   den Ton mischt FFmpeg (`audio.rs`).
 - Übergänge: GLSL im gl-transitions-Format; Namen und Längen in `src/engine/transitions.json`.
+- Grafiken: `graphic({ name, params, draw(ctx, t, p, info) })` auf Canvas 2D, kurze Bildseite 1080.
+  Kein HTML/HyperFrames: Vorschau und Export müssen dasselbe Bild live zeichnen.
 - Keine Premiere-/After-Effects-Formate (`.prfpset`, `.mogrt`, `.prproj`).
 - Keine Cloud, keine Konten, keine KI-Videogenerierung.
 - Optimiert für i7-8650U mit Intel UHD 620 und 16 GB RAM, skaliert auf stärkere Rechner.
 
 ## Als Nächstes
 
-Keyframes und Speed-Ramps, Titel und Grafiken (HyperFrames-Format), viel mehr Übergänge und Sounds,
+Keyframes und Speed-Ramps, viel mehr Übergänge und Sounds,
 whisper.cpp für Untertitel und Pausen, Beat-Erkennung, ins Bild zeichnen.
 
 ## Design
@@ -46,5 +50,6 @@ Hell: `#5B8FCE #AAC3E1 #1D4E89 #F3F6F9 #AAB4C2`. Dunkel: `#0F1620 #17202C #2A374
 ## Invarianten
 
 - Das Repo ist öffentlich: nie Secrets, eigene Videos, Musik oder gekaufte Packs committen.
+- Grafik-Code nie im App-Fenster ausführen, nur im Worker ohne Netz und ohne Tauri.
 - Fremde Shader, Bausteine und Schriften nur mit geprüfter Lizenz je Datei.
 - Der MCP-Server hört nur auf 127.0.0.1, verlangt das Token und lehnt Anfragen mit `Origin` ab.

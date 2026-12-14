@@ -10,6 +10,8 @@ interface Props {
   selected: string | null;
   /** Clips Claude just touched. */
   touched: Set<string>;
+  /** Readable names of graphics, by media id. */
+  labels: Record<string, { name: string }>;
   zoom: number;
   setZoom: (zoom: number) => void;
   seek: (frame: number) => void;
@@ -28,7 +30,7 @@ interface Drag {
 
 const SNAP_PX = 8;
 
-export function Timeline({ project, frame, selected, touched, zoom, setZoom, seek, select }: Props) {
+export function Timeline({ project, frame, selected, touched, labels, zoom, setZoom, seek, select }: Props) {
   const fps = project.fps;
   const px = (f: number) => (f / fps) * zoom;
   const scroller = useRef<HTMLDivElement>(null);
@@ -178,6 +180,7 @@ export function Timeline({ project, frame, selected, touched, zoom, setZoom, see
                   const live = drag?.id === clip.id && drag.moved ? drag : null;
                   const media = names.get(clip.media);
                   const classes = ["clip", track.kind];
+                  if (media?.kind === "graphic") classes.push("graphic");
                   if (clip.id === selected) classes.push("selected");
                   if (touched.has(clip.id)) classes.push("touched");
                   if (live) classes.push("dragging");
@@ -192,7 +195,7 @@ export function Timeline({ project, frame, selected, touched, zoom, setZoom, see
                       {clip.transition && (
                         <span className="cut" title={byId(clip.transition.id).name} style={{ width: Math.max(10, px(clip.transition.duration / 2)) }} />
                       )}
-                      <span className="title">{media?.name ?? clip.media}</span>
+                      <span className="title">{Object.values(clip.params).find((v) => typeof v === "string" && !v.startsWith("#")) ?? labels[clip.media]?.name ?? media?.name ?? clip.media}</span>
                       {clip.speed !== 1 && <span className="badge">{clip.speed}×</span>}
                       <span className="edge start" onPointerDown={(e) => beginDrag(e, clip, home, "start")} />
                       <span className="edge end" onPointerDown={(e) => beginDrag(e, clip, home, "end")} />
