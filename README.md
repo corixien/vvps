@@ -26,31 +26,64 @@ Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projek
 
 ## Was geht
 
-- Videos, Bilder und Musik importieren (kleine Proxys für die Vorschau)
-- Mehrere Spuren: schneiden, trimmen, verschieben, Lücken schließen, Tempo, Anmerkungen
-- Größe, Position, Drehung, Deckkraft, Farbe, Lautstärke, Ein- und Ausblenden
-- 12 eigene Übergänge
-- Rückgängig und Wiederholen
-- Export als MP4 (H.264 und AAC), quer, hochkant oder quadratisch
-- Claude steuert alles über MCP, sieht Bilder des Materials und der fertigen Timeline und hat
-  eigene Skills für Schnitt, Shorts, Montagen und Erklärvideos
+**Schneiden**
+- Beliebig viele Video- und Tonspuren (benennen, verschieben, sperren, stumm, ausblenden)
+- Auswahl mehrerer Clips, Klinge, Kopieren und Einfügen, Trimmen mit oder ohne Nachrücken,
+  Schnitt verschieben, Standbild, rückwärts
+- Untere Leiste zum Scrollen; an ihren Enden ziehen ändert den Zoom
+
+**Bild und Animation**
+- Keyframes für Position, Größe, Drehung, Deckkraft, Zuschneiden, Farbe, Lautstärke und Tempo,
+  mit Kurven in der Timeline; Größe und Position auch mit der Maus im Vorschaubild
+- Fertige Bewegungen (Zoom rein/raus, Schwenk, Punch-in, Hereinfliegen) und Tempo-Rampen
+- Effekte: Weichzeichnen, Schärfen, Vignette, Glühen, Verpixeln, Wackeln, Greenscreen, Masken,
+  Farbräder, Kurven, Farb-Looks (`.cube`) und mehr, dazu Mischmodi
+- 12 eigene Übergänge, animierte Titel und Grafiken
+
+**Ton und Sprache**
+- Rauschen entfernen, Equalizer, Kompressor, Echo, Lautheit; Musik bei Sprache automatisch leiser
+- Untertitel mit [whisper.cpp](https://github.com/ggml-org/whisper.cpp), in vielen Sprachen,
+  alles auf dem eigenen Rechner (einmaliger Download in der App, etwa 500 MB)
+- Sprechpausen finden, in der Timeline ansehen, dann schneiden
+
+**Vorschau und Export**
+- Vorschau in wählbarer Auflösung, Hilfslinien, Social-Media-Ränder, Ausschnitte, Vollbild
+- Export mit Vorlagen: MP4 (H.264/H.265), WebM, ProRes, GIF, MP3, WAV; ganzes Video, Bereich oder
+  Auswahl; anderes Seitenverhältnis zugeschnitten, mit Balken oder unscharfem Rand; Untertitel im
+  Bild oder als `.srt`
+
+**Claude**
+- Steuert alles über MCP und sieht Bilder des Materials und der fertigen Timeline
+- Das Gespräch gehört zum Projekt und wird beim Öffnen fortgesetzt
+- Startseite (Klick aufs Logo): Video beschreiben, Dateien dazugeben, Claude richtet das Projekt ein
+
+## Projekte
+
+Ein Projekt ist ein Ordner mit der Datei `<Name>.vvps` (lesbarer Text). Beim Import bleiben
+Dateien am Ursprungsort oder werden in `medien/` kopiert oder verschoben. Doppelklick auf den
+Namen oben benennt Projekt, Datei und Ordner um.
 
 ## Noch nicht
 
-Keyframes und Speed-Ramps, Titel und Grafiken, Sprache verstehen und Untertitel, Beat-Erkennung,
-ins Bild zeichnen.
+Beat-Erkennung, ins Bild zeichnen, Zeitleisten ineinander verschachteln, Bildstabilisierung und
+Bewegungsverfolgung.
 
 ## Tasten
 
 | Taste | Wirkung |
 |---|---|
-| Leertaste | Abspielen / Pause |
-| S | An der Abspielposition teilen |
+| Leertaste, J / K / L | Abspielen, rückwärts / Halt / vorwärts |
+| Pfeile links, rechts (mit Umschalt) | Ein Bild (eine Sekunde) |
+| Pfeile hoch, runter | Voriger / nächster Schnitt |
+| I / O | Bereich setzen |
+| S, C, V | Teilen, Klinge, Auswahl |
 | Entf / Umschalt+Entf | Löschen / Löschen und Lücke schließen |
+| Strg+C, X, V, D | Kopieren, Ausschneiden, Einfügen, Duplizieren |
 | M | Anmerkung für Claude |
 | Strg+Z / Strg+Y | Rückgängig / Wiederholen |
-| Pfeile (mit Umschalt) | Ein Bild (eine Sekunde) weiter |
-| Strg+Mausrad | Timeline zoomen |
+| Strg+Mausrad, Umschalt+Z | Timeline zoomen, alles zeigen |
+
+Alle Tasten stehen in der App unter **Ansicht › Tastenkürzel**.
 
 ## Entwickeln
 

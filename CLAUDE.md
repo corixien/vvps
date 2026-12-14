@@ -9,12 +9,16 @@ Rust + Tauri 2 (Kern), React + TypeScript + Vite (Oberfläche), WebGL2-Composito
 Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über HTTP (localhost).
 
 - `src-tauri/src/commands.rs` – alle Schnittbefehle; `store.rs` – Speichern, Rückgängig
-- `src-tauri/src/editor.rs` – laufender Editor und die MCP-Werkzeuge; `mcp.rs` – Protokoll
+- `src-tauri/src/editor.rs` – laufender Editor (Import, Export, Whisper, Umbenennen);
+  `tools.rs` – die MCP-Werkzeuge; `mcp.rs` – Protokoll und Werkzeugliste
+- `anim.rs` Keyframes, `captions.rs` Untertitel, `speech.rs` whisper.cpp, `audio.rs` Tonmischung,
+  `export.rs` Formate, `session.rs` Claude-Gespräch je Projekt
 - `src-tauri/templates/` – CLAUDE.md und Skills, die in jedes Videoprojekt geschrieben werden
 - `src-tauri/graphics/` – Grafik-Vorlagen; `graphics.rs` legt sie in jedes Projekt
 - `src/engine/graphics.ts`, `graphicRuntime.js` – Grafiken im abgeschotteten Worker
 - `src/engine/` – welche Clips sichtbar sind (`timeline.ts`), Bild (`compositor.ts`),
   Vorschau (`player.ts`), Export und Standbilder (`render.ts`)
+- `src/ui/` – Oberfläche; alle Popups, Menüs und Regler aus `Popups.tsx`, `Menu.tsx`, `controls.tsx`
 
 ## Befehle
 
@@ -26,7 +30,11 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 ## Festgelegt
 
 - Jede Änderung an der Timeline ist ein Befehl im Kern; Oberfläche und MCP rufen dieselben auf.
-- Projektdatei ist lesbarer Text (Positionen in Bildern, Quellzeiten in Sekunden).
+- Projektdatei `<Name>.vvps` ist lesbarer Text (Positionen in Bildern, Quellzeiten in Sekunden).
+- Doppelt vorhanden und gleich zu halten: `anim.rs` und `keyframes.ts` (Rechnung), `captions.rs` und
+  `captions.ts` (Platzierung). `src/engine/effects.json` ist der gemeinsame Effekt-Katalog.
+- Keine Browser-Popups oder `title=`: `ask`, `confirm`, `contextMenu` und `data-tip`.
+- Nur ein WebGL-Kontext je Zweck; Standbilder teilen sich einen (sonst stirbt die Vorschau).
 - Vorschau und Export nutzen denselben Compositor. Der Export rendert nur das Bild im Fenster,
   den Ton mischt FFmpeg (`audio.rs`).
 - Übergänge: GLSL im gl-transitions-Format; Namen und Längen in `src/engine/transitions.json`.
@@ -38,8 +46,8 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 
 ## Als Nächstes
 
-Keyframes und Speed-Ramps, viel mehr Übergänge und Sounds,
-whisper.cpp für Untertitel und Pausen, Beat-Erkennung, ins Bild zeichnen.
+Beat-Erkennung, ins Bild zeichnen, mehr Übergänge und Sounds. Umfang an Kdenlive messen, bei
+Unklarheit den Nutzer fragen (siehe `docs/PLAN.md`).
 
 ## Design
 
@@ -50,6 +58,7 @@ Hell: `#5B8FCE #AAC3E1 #1D4E89 #F3F6F9 #AAB4C2`. Dunkel: `#0F1620 #17202C #2A374
 ## Invarianten
 
 - Das Repo ist öffentlich: nie Secrets, eigene Videos, Musik oder gekaufte Packs committen.
+- Whisper und Modelle liegen in `%USERPROFILE%\.vvps`, nie im Repo.
 - Grafik-Code nie im App-Fenster ausführen, nur im Worker ohne Netz und ohne Tauri.
 - Fremde Shader, Bausteine und Schriften nur mit geprüfter Lizenz je Datei.
 - Der MCP-Server hört nur auf 127.0.0.1, verlangt das Token und lehnt Anfragen mit `Origin` ab.
