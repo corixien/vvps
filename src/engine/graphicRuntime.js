@@ -68,6 +68,40 @@ function designed(ctx, t, p, info, kind) {
   DesignCore.draw(ctx, t, p, info, kind, info.design);
 }
 
+// Helpers for graphics of your own that follow the design of the project.
+const dcolor = (info, name) => info.design.colors[name] ?? "#ff00ff";
+const dfont = (info, role, size, weight) =>
+  `${weight ?? info.design.weight} ${size}px "${info.design.fonts[role === "body" ? "body" : "heading"]}", "Segoe UI Variable Display", "Segoe UI", sans-serif`;
+const deased = (info) => ({ weich: ease.out, schnell: ease.expo, federnd: ease.back, linear: (k) => k })[info.design.motion.style] ?? ease.out;
+const dspeed = (info) => Math.max(0.2, info.design.motion.speed || 1);
+/** A panel in the style of the design: bar, card, block, line or minimal. */
+function dpanel(ctx, info, x, y, w, h) {
+  const d = info.design;
+  const r = Math.min(d.radius, w / 2, h / 2);
+  ctx.save();
+  if (d.style === "linie" || d.style === "minimal") {
+    ctx.fillStyle = dcolor(info, "accent");
+    if (d.style === "linie") ctx.fillRect(x, y + h + 6, Math.min(w, 160), 8);
+    else ctx.fillRect(x - 26, y, 8, h);
+  } else {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.fillStyle = dcolor(info, d.style === "kasten" ? "accent" : d.style === "karte" ? "panel" : "bg");
+    ctx.globalAlpha *= d.style === "kasten" ? 1 : 0.94;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    if (d.style === "karte") {
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = dcolor(info, "accent");
+      ctx.stroke();
+    } else if (d.style === "balken") {
+      ctx.fillStyle = dcolor(info, "accent");
+      ctx.fillRect(x - 14, y, 14, h);
+    }
+  }
+  ctx.restore();
+}
+
 self.onmessage = async ({ data }) => {
   // Fonts come from the window; the worker cannot fetch them itself.
   if (data.type === "font") {
@@ -109,7 +143,7 @@ queueMicrotask(() => {
   if (!definition || typeof definition.draw !== "function") {
     post({ type: "error", message: "graphic({ name, params, draw }) fehlt" });
   } else {
-    const { name, description = "", params = {} } = definition;
-    post({ type: "info", name: String(name), description: String(description), params });
+    const { name, description = "", params = {}, labels = {}, controls = {} } = definition;
+    post({ type: "info", name: String(name), description: String(description), params, labels, controls });
   }
 });

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { run } from "../core";
 import { shownCaptions, type Shown } from "../engine/captions";
 import { timecode } from "../engine/timeline";
+import { transitionSpans, type TransitionSpan } from "../engine/timeline";
 import { byId, TRANSITIONS } from "../engine/transitions";
 import { clipEnd, projectLength, type Clip, type Project, type Track } from "../types";
 import { drag, Slider } from "./controls";
@@ -67,11 +68,35 @@ const groupColor = (id: string) => {
   return `hsl(${h} 65% 62%)`;
 };
 
-/** Where the transition of `clips[i]` runs: on the cut to the clip before it, or from its start. */
-function transitionSpan(clips: Clip[], i: number, duration = clips[i]!.transition!.duration) {
-  const before = clips[i - 1];
-  const joined = !!before && clipEnd(before) === clips[i]!.start;
-  return { joined, begin: joined ? clips[i]!.start - Math.floor(duration / 2) : clips[i]!.start, duration };
+/** Volume of a whole track: dragging shows the value at once and saves it when released. */
+function Fader({ value, commit }: { value: number; commit: (value: number) => void }) {
+  const [live, setLive] = useState<number | null>(null);
+  const shown = live ?? value;
+  const percent = Math.round(shown * 100);
+  return (
+    <label className="fader" data-tip={`Lautstärke der Spur: ${percent} %. Doppelklick: 100 %`}>
+      <input
+        type="range"
+        min={0}
+        max={2}
+        step={0.01}
+        value={shown}
+        aria-label="Lautstärke der Spur"
+        onChange={(e) => setLive(Number(e.target.value))}
+        onPointerUp={() => {
+          if (live !== null && live !== value) commit(live);
+          setLive(null);
+        }}
+        onKeyUp={() => {
+          if (live !== null && live !== value) commit(live);
+          setLive(null);
+        }}
+        onDoubleClick={() => commit(1)}
+        style={{ "--fill": `${shown * 50}%` } as React.CSSProperties}
+      />
+      <span className="num">{percent}</span>
+    </label>
+  );
 }
 
 export function Timeline(p: Props) {
@@ -85,8 +110,12 @@ export function Timeline(p: Props) {
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   /** What is being dragged in the ruler, in frames, before it is saved. */
   const [rulerDrag, setRulerDrag] = useState<{ marker?: { id: string; at: number }; range?: [number | null, number | null] } | null>(null);
-  const [transitionDrag, setTransitionDrag] = useState<{ clip: string; duration: number } | null>(null);
+  /** A transition being dragged: its first frame and length before they are saved. */
+  const [transitionDrag, setTransitionDrag] = useState<{ key: string; begin: number; duration: number } | null>(null);
   const [pickedTransition, setPickedTransition] = useState<string | null>(null);
+  /** The height of a lane while its bottom edge is dragged, before it is saved. */
+  const [heightDrag, setHeightDrag] = useState<{ id: string; height: number } | null>(null);
+  const [headWidth, setHeadWidth] = useState(() => Math.min(360, Math.max(96, Number(localStorage.getItem("headWidth")) || 164)));
   const length = projectLength(project);
   const viewLeft = scroll * zoom;
   const names = new Map(project.media.map((m) => [m.id, m]));
@@ -280,7 +309,8 @@ export function Timeline(p: Props) {
   const captions = project.captions.length ? shownCaptions(project) : [];
   if (captions.length) rows.push({ kind: "captions", height: 30 });
   for (const track of project.tracks) {
-    rows.push({ kind: "track", track, height: TRACK_HEIGHTS[p.trackSize][track.kind === "video" ? 0 : 1] });
+    const standard = TRACK_HEIGHTS[p.trackSize][track.kind === "video" ? 0 : 1];
+    rows.push({ kind: "track", track, height: heightDrag?.id === track.id ? heightDrag.height : (track.height ?? standard) });
   }
 
   // Ruler steps that stay readable at any zoom.
@@ -355,86 +385,128 @@ export function Timeline(p: Props) {
     { label: "Bereich entfernen", keys: "Umschalt+X", run: () => void run({ cmd: "set_range", clear: true }) },
   ];
 
-  const transitionItems = (clip: Clip): Item[] => [
-    ...(["ruhig", "edit"] as const).flatMap((group): Item[] => [
-      { heading: group === "ruhig" ? "Ruhig" : "Edit" },
-      ...TRANSITIONS.filter((t) => t.group === group).map((t) => ({
-        label: t.name,
-        checked: clip.transition?.id === t.id,
-        run: () => void run({ cmd: "set_transition", clip: clip.id, transition: t.id }),
-      })),
-    ]),
-    ...(clip.transition ? ["line" as const, { label: "Übergang entfernen", danger: true, run: () => void run({ cmd: "set_transition", clip: clip.id, transition: null }) }] : []),
-  ];
+  const transitionItems = (clip: Clip, side: "in" | "out" = "in"): Item[] => {
+    const current = side === "in" ? clip.transition : clip.transitionOut;
+    return [
+      ...(["ruhig", "edit"] as const).flatMap((group): Item[] => [
+        { heading: group === "ruhig" ? "Ruhig" : "Edit" },
+        ...TRANSITIONS.filter((t) => t.group === group).map((t) => ({
+          label: t.name,
+          checked: current?.id === t.id,
+          run: () => void run({ cmd: "set_transition", clip: clip.id, side, transition: t.id }),
+        })),
+      ]),
+      ...(current ? ["line" as const, { label: "Übergang entfernen", danger: true, run: () => void run({ cmd: "set_transition", clip: clip.id, side, transition: null }) }] : []),
+    ];
+  };
 
-  const transitionEdge = (e: React.PointerEvent, clip: Clip, clips: Clip[], i: number, side: "l" | "r") => {
+  /**
+   * Drags a transition: an edge changes its length (and where it lies around the cut), the
+   * middle moves it before or after the cut. On a loose end only the free edge moves.
+   */
+  const transitionDragStart = (e: React.PointerEvent, span: TransitionSpan, mode: "l" | "r" | "move") => {
     e.stopPropagation();
     if (e.button !== 0) return;
-    const { joined } = transitionSpan(clips, i);
-    if (!joined && side === "l") return;
-    let last = clip.transition!.duration;
+    const key = `${span.owner.id}:${span.side}`;
+    const start = frameAt(e.clientX);
+    const cut = span.joined ? span.to!.start : 0;
+    const min = 3;
+    const max = fps * 4;
+    let last = { begin: span.begin, duration: span.duration };
+    let moved = false;
     drag(
       e,
       (m) => {
-        const f = frameAt(m.clientX);
-        const length = joined ? 2 * (side === "r" ? f - clip.start : clip.start - f) : f - clip.start;
-        last = Math.round(Math.max(3, Math.min(fps * 4, length)));
-        setTransitionDrag({ clip: clip.id, duration: last });
+        const delta = frameAt(m.clientX) - start;
+        if (Math.abs(m.clientX - e.clientX) > 3) moved = true;
+        let begin = span.begin;
+        let end = span.begin + span.duration;
+        if (mode === "move") {
+          if (!span.joined) return;
+          begin += delta;
+          end += delta;
+        } else if (mode === "l") {
+          if (span.joined || span.side === "out") begin = Math.min(end - min, begin + delta);
+          else return;
+        } else {
+          if (span.joined || span.side === "in") end = Math.max(begin + min, end + delta);
+          else return;
+        }
+        if (span.joined) {
+          // The cut stays inside the window.
+          begin = Math.min(begin, cut);
+          end = Math.max(end, cut);
+        }
+        const duration = Math.max(min, Math.min(max, end - begin));
+        last = { begin: span.side === "out" && !span.joined ? end - duration : begin, duration };
+        setTransitionDrag({ key, ...last });
       },
       () => {
         setTransitionDrag(null);
-        if (last !== clip.transition!.duration) void run({ cmd: "set_transition", clip: clip.id, transition: clip.transition!.id, duration: last / fps });
+        if (!moved) {
+          setPickedTransition(key);
+          select([span.owner.id]);
+          return;
+        }
+        const offset = span.joined ? Math.max(-1, Math.min(1, (2 * last.begin + last.duration - 2 * cut) / last.duration)) : undefined;
+        if (last.duration !== span.duration || (offset ?? 0) !== span.offset) {
+          void run({ cmd: "set_transition", clip: span.owner.id, side: span.side, transition: span.id, duration: last.duration / fps, offset });
+        }
       },
     );
   };
 
   /** The blocks of the transitions on a track, and a plus at every cut that has none. */
-  const transitionBlocks = (track: Track) =>
-    track.clips.map((clip, i) => {
-      const { joined } = transitionSpan(track.clips, i, clip.transition?.duration ?? 1);
-      if (!clip.transition) {
-        if (!joined || track.locked) return null;
-        return (
-          <button
-            type="button"
-            key={`add${clip.id}`}
-            className="cut-add"
-            style={{ left: px(clip.start) }}
-            data-tip="Übergang auf diesen Schnitt legen"
-            aria-label="Übergang hinzufügen"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => contextMenu(e, [{ heading: "Übergang auf diesen Schnitt" }, ...transitionItems(clip)])}
-          >
-            <Plus size={11} />
-          </button>
-        );
-      }
-      const duration = transitionDrag?.clip === clip.id ? transitionDrag.duration : clip.transition.duration;
-      const span = transitionSpan(track.clips, i, duration);
-      const info = byId(clip.transition.id);
+  const transitionBlocks = (track: Track) => {
+    const spans = transitionSpans(track.clips);
+    const blocks = spans.map((span) => {
+      const key = `${span.owner.id}:${span.side}`;
+      const live = transitionDrag?.key === key ? transitionDrag : null;
+      const begin = live?.begin ?? span.begin;
+      const duration = live?.duration ?? span.duration;
+      const info = byId(span.id);
+      const where = span.joined ? "auf dem Schnitt" : span.side === "in" ? "am Anfang" : "am Ende";
       return (
         <div
-          key={`t${clip.id}`}
-          className={pickedTransition === clip.id ? "tblock picked" : "tblock"}
-          style={{ left: px(span.begin), width: Math.max(18, px(span.duration)) }}
-          data-tip={`${info.name} · ${(duration / fps).toFixed(1).replace(".", ",")} s · Ränder ziehen: Länge · Rechtsklick: ändern`}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            setPickedTransition(clip.id);
-            select([clip.id]);
-          }}
+          key={key}
+          className={pickedTransition === key ? "tblock picked" : "tblock"}
+          style={{ left: px(begin), width: Math.max(18, px(duration)) }}
+          data-tip={`${info.name} ${where} · ${(duration / fps).toFixed(1).replace(".", ",")} s · Ziehen: verschieben, Ränder: Länge · Rechtsklick: ändern`}
+          onPointerDown={(e) => transitionDragStart(e, span, "move")}
           onDoubleClick={p.openPanel}
           onContextMenu={(e) => {
-            select([clip.id]);
-            contextMenu(e, transitionItems(clip));
+            select([span.owner.id]);
+            contextMenu(e, transitionItems(span.owner, span.side));
           }}
         >
           <span className="tname">{info.name}</span>
-          <span className="tedge l" onPointerDown={(e) => transitionEdge(e, clip, track.clips, i, "l")} />
-          <span className="tedge r" onPointerDown={(e) => transitionEdge(e, clip, track.clips, i, "r")} />
+          {(span.joined || span.side === "out") && <span className="tedge l" onPointerDown={(e) => transitionDragStart(e, span, "l")} />}
+          {(span.joined || span.side === "in") && <span className="tedge r" onPointerDown={(e) => transitionDragStart(e, span, "r")} />}
         </div>
       );
     });
+    const adds = track.locked
+      ? []
+      : track.clips.flatMap((clip, i) => {
+          const before = track.clips[i - 1];
+          if (!before || clipEnd(before) !== clip.start || spans.some((s) => s.joined && s.to === clip)) return [];
+          return [
+            <button
+              type="button"
+              key={`add${clip.id}`}
+              className="cut-add"
+              style={{ left: px(clip.start) }}
+              data-tip="Übergang auf diesen Schnitt legen"
+              aria-label="Übergang hinzufügen"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => contextMenu(e, [{ heading: "Übergang auf diesen Schnitt" }, ...transitionItems(clip)])}
+            >
+              <Plus size={11} />
+            </button>,
+          ];
+        });
+    return [...blocks, ...adds];
+  };
   const shift = { transform: `translateX(${-viewLeft}px)` };
 
   const editCaption = async (c: Shown) => {
@@ -480,28 +552,53 @@ export function Timeline(p: Props) {
       const name = await ask(`Spur ${t.id} benennen`, { value: t.name, ok: "Speichern", placeholder: "z. B. Musik" });
       if (name !== null) set({ name });
     };
+    const resizeHeight = (e: React.PointerEvent) => {
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      const from = row.height;
+      const startY = e.clientY;
+      let last = from;
+      drag(
+        e,
+        (m) => {
+          last = Math.round(Math.min(400, Math.max(24, from + m.clientY - startY)));
+          setHeightDrag({ id: t.id, height: last });
+        },
+        () => {
+          setHeightDrag(null);
+          if (last !== from) set({ height: last });
+        },
+      );
+    };
+    const sound = t.kind === "audio" || project.media.some((m) => m.hasAudio && t.clips.some((c) => c.media === m.id));
     return (
       <div className="head" style={style} key={t.id} onContextMenu={(e) => contextMenu(e, p.trackItems(t))}>
-        <span className="track-name" data-tip={`${t.id} · Doppelklick: benennen`} onDoubleClick={() => void rename()}>
-          {t.name || t.id}
-        </span>
-        {t.kind === "video" && (
-          <button type="button" className={t.hidden ? "bare off" : "bare"} data-tip={t.hidden ? "Bild zeigen" : "Bild ausblenden"} aria-label="Bild" onClick={() => set({ hidden: !t.hidden })}>
-            {t.hidden ? <EyeOff size={14} /> : <Eye size={14} />}
-          </button>
-        )}
-        <button type="button" className={t.muted ? "bare off" : "bare"} data-tip={t.muted ? "Ton einschalten" : "Stumm schalten"} aria-label="Ton" onClick={() => set({ muted: !t.muted })}>
-          {t.muted ? <Muted size={14} /> : <Sound size={14} />}
-        </button>
-        <button type="button" className={t.solo ? "bare solo" : "bare"} data-tip={t.solo ? "Solo ausschalten" : "Solo: nur diese Spur hören"} aria-label="Solo" onClick={() => set({ solo: !t.solo })}>
-          S
-        </button>
-        <button type="button" className={t.locked ? "bare off" : "bare"} data-tip={t.locked ? "Entsperren" : "Spur sperren"} aria-label="Sperren" onClick={() => set({ locked: !t.locked })}>
-          {t.locked ? <Lock size={14} /> : <Unlock size={14} />}
-        </button>
-        <Dropdown className="bare" tip="Spur" label={<More size={14} />}>
-          {(close) => trackMenu(t, close)}
-        </Dropdown>
+        <div className="head-row">
+          <span className="track-name" data-tip={`${t.id} · Doppelklick: benennen`} onDoubleClick={() => void rename()}>
+            {t.name || t.id}
+          </span>
+          <span className="head-buttons">
+            {t.kind === "video" && (
+              <button type="button" className={t.hidden ? "bare off" : "bare"} data-tip={t.hidden ? "Bild zeigen" : "Bild ausblenden"} aria-label="Bild" onClick={() => set({ hidden: !t.hidden })}>
+                {t.hidden ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
+            )}
+            <button type="button" className={t.muted ? "bare off" : "bare"} data-tip={t.muted ? "Ton einschalten" : "Stumm schalten"} aria-label="Ton" onClick={() => set({ muted: !t.muted })}>
+              {t.muted ? <Muted size={14} /> : <Sound size={14} />}
+            </button>
+            <button type="button" className={t.solo ? "bare solo" : "bare"} data-tip={t.solo ? "Solo ausschalten" : "Solo: nur diese Spur hören"} aria-label="Solo" onClick={() => set({ solo: !t.solo })}>
+              S
+            </button>
+            <button type="button" className={t.locked ? "bare off" : "bare"} data-tip={t.locked ? "Entsperren" : "Spur sperren"} aria-label="Sperren" onClick={() => set({ locked: !t.locked })}>
+              {t.locked ? <Lock size={14} /> : <Unlock size={14} />}
+            </button>
+            <Dropdown className="bare" tip="Spur" label={<More size={14} />}>
+              {(close) => trackMenu(t, close)}
+            </Dropdown>
+          </span>
+        </div>
+        {sound && row.height >= 44 && <Fader value={t.volume} commit={(volume) => set({ volume })} />}
+        <span className="head-grip" data-tip="Ziehen: Spur höher oder niedriger. Doppelklick: Standard" onPointerDown={resizeHeight} onDoubleClick={() => set({ height: 0 })} />
       </div>
     );
   };
@@ -583,7 +680,8 @@ export function Timeline(p: Props) {
               clip: shown,
               track: home,
               media,
-              title: String(text ?? p.labels[clip.media]?.name ?? media?.name ?? clip.media),
+              title: clip.label || (media?.name === "form" ? (p.labels[clip.media]?.name ?? "Form") : String(text ?? p.labels[clip.media]?.name ?? media?.name ?? clip.media)),
+              color: clip.color,
               fps,
               left,
               width: w,
@@ -611,7 +709,28 @@ export function Timeline(p: Props) {
   };
 
   return (
-    <section className={p.blade ? "timeline blade" : "timeline"} aria-label="Timeline" ref={root}>
+    <section className={p.blade ? "timeline blade" : "timeline"} aria-label="Timeline" ref={root} style={{ "--heads": `${headWidth}px` } as React.CSSProperties}>
+      <span
+        className="head-split"
+        style={{ left: headWidth - 3 }}
+        data-tip="Ziehen: Spurköpfe breiter oder schmaler. Doppelklick: Standard"
+        onPointerDown={(e) => {
+          const from = headWidth;
+          let last = from;
+          drag(
+            e,
+            (m) => {
+              last = Math.round(Math.min(360, Math.max(96, from + m.clientX - e.clientX)));
+              setHeadWidth(last);
+            },
+            () => localStorage.setItem("headWidth", String(last)),
+          );
+        }}
+        onDoubleClick={() => {
+          setHeadWidth(164);
+          localStorage.setItem("headWidth", "164");
+        }}
+      />
       <div className="tl-top">
         <div className="corner">
           <button type="button" className="bare add-track" data-tip="Videospur hinzufügen" onClick={() => void run({ cmd: "add_track", kind: "video" })}>

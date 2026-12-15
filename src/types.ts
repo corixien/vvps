@@ -65,12 +65,23 @@ export interface Clip {
   fit: "cover" | "contain";
   fadeIn: number;
   fadeOut: number;
-  transition: { id: string; duration: number } | null;
+  transition: Transition | null;
+  /** The end of the clip; on a cut it is the same one as the `transition` of the next clip. */
+  transitionOut?: Transition | null;
+  color?: string | null;
+  label?: string | null;
   params: Record<string, string | number>;
   keys: Record<string, Key[]>;
   effects: Effect[];
   /** Clips with the same group are selected, moved and trimmed together. */
   group?: string;
+}
+
+export interface Transition {
+  id: string;
+  duration: number;
+  /** -1 entirely before the cut, 0 centred, 1 entirely after it. */
+  offset?: number;
 }
 
 export interface Track {
@@ -81,6 +92,8 @@ export interface Track {
   hidden: boolean;
   locked: boolean;
   solo?: boolean;
+  /** Height of the lane in pixels; absent follows the size setting. */
+  height?: number;
   volume: number;
   clips: Clip[];
 }

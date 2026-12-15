@@ -75,13 +75,20 @@ struct Sound<'a> {
 fn sounds<'a>(project: &'a Project, dir: &Path) -> Vec<Sound<'a>> {
     let fades = |track: &Track, i: usize| {
         let clip = &track.clips[i];
-        let into = clip.transition.as_ref().map_or(0, |t| t.duration / 2);
-        let out = track
-            .clips
-            .get(i + 1)
-            .filter(|next| next.start == clip.end())
-            .and_then(|next| next.transition.as_ref())
-            .map_or(0, |t| t.duration / 2);
+        // On a cut the sound crosses over for half the length of the transition on each side;
+        // at a loose end it fades for the whole length.
+        let touching_before = i > 0 && track.clips[i - 1].end() == clip.start;
+        let touching_after = track.clips.get(i + 1).is_some_and(|next| next.start == clip.end());
+        let into = if touching_before {
+            track.cut_transition(i - 1).map_or(0, |t| t.duration / 2)
+        } else {
+            clip.transition.as_ref().map_or(0, |t| t.duration)
+        };
+        let out = if touching_after {
+            track.cut_transition(i).map_or(0, |t| t.duration / 2)
+        } else {
+            clip.transition_out.as_ref().map_or(0, |t| t.duration)
+        };
         (clip.fade_in.max(into), clip.fade_out.max(out))
     };
     let mut list = Vec::new();
@@ -285,7 +292,7 @@ mod tests {
     fn builds_one_chain_per_clip_and_reuses_inputs() {
         let mut p = project();
         let mut second = clip("b", 30);
-        second.transition = Some(Transition { id: "blitz".into(), duration: 20 });
+        second.transition = Some(Transition { id: "blitz".into(), duration: 20, offset: 0.0 });
         second.speed = 5.0;
         p.timeline.tracks[1].clips = vec![clip("a", 0), second];
         let (inputs, graph) = graph(&p, Path::new("."), 0.0, 2.0, 1).unwrap();

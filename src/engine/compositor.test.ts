@@ -89,8 +89,26 @@ describe("layersAt", () => {
     expect(layer).toMatchObject({ kind: "transition", id: "blitz", progress: 0.2 });
     if (layer?.kind !== "transition") return;
     expect(layer.from?.time).toBeCloseTo(0.9);
-    expect(layer.to.time).toBeCloseTo(1.9);
+    expect(layer.to?.time).toBeCloseTo(1.9);
     expect(layersAt(p, 35)[0]?.kind).toBe("clip");
+  });
+
+  it("moves the transition before or after the cut with the offset", () => {
+    const after = project([clip("a", 0), clip("b", 30, { transition: { id: "blitz", duration: 10, offset: 1 } })]);
+    expect(layersAt(after, 29)[0]?.kind).toBe("clip");
+    expect(layersAt(after, 30)[0]).toMatchObject({ kind: "transition", progress: 0 });
+    const before = project([clip("a", 0), clip("b", 30, { transition: { id: "blitz", duration: 10, offset: -1 } })]);
+    expect(layersAt(before, 20)[0]).toMatchObject({ kind: "transition", progress: 0 });
+    expect(layersAt(before, 30)[0]?.kind).toBe("clip");
+  });
+
+  it("takes the transition of the first clip when the second has none, and fades out at a loose end", () => {
+    const joined = project([clip("a", 0, { transitionOut: { id: "blitz", duration: 10 } }), clip("b", 30)]);
+    expect(layersAt(joined, 27)[0]).toMatchObject({ kind: "transition", id: "blitz" });
+    const loose = project([clip("a", 0, { transitionOut: { id: "blitz", duration: 10 } })]);
+    const [layer] = layersAt(loose, 25);
+    expect(layer).toMatchObject({ kind: "transition", progress: 0.5 });
+    if (layer?.kind === "transition") expect(layer.to).toBeNull();
   });
 
   it("starts from black after a gap", () => {

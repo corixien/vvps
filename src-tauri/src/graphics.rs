@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::model::{Media, MediaKind, Project};
 
-const TEMPLATES: [(&str, &str); 8] = [
+const TEMPLATES: [(&str, &str); 9] = [
     ("titel", include_str!("../graphics/titel.js")),
     ("bauchbinde", include_str!("../graphics/bauchbinde.js")),
     ("wort-fuer-wort", include_str!("../graphics/wort-fuer-wort.js")),
@@ -14,6 +14,7 @@ const TEMPLATES: [(&str, &str); 8] = [
     ("zahl", include_str!("../graphics/zahl.js")),
     ("markierung", include_str!("../graphics/markierung.js")),
     ("kapitel", include_str!("../graphics/kapitel.js")),
+    ("form", include_str!("../graphics/form.js")),
 ];
 
 /// The first versions of the templates, with their own colours and shapes. A file that
@@ -37,6 +38,11 @@ fn untouched(path: &Path, name: &str) -> bool {
 
 fn folder(dir: &Path) -> PathBuf {
     dir.join("grafiken")
+}
+
+/// Whether the app brings the graphic itself.
+pub fn is_template(name: &str) -> bool {
+    TEMPLATES.iter().any(|(t, _)| *t == name)
 }
 
 pub fn id(name: &str) -> String {

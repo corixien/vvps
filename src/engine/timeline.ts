@@ -18,7 +18,7 @@ export interface View {
 
 export type Layer =
   | { kind: "clip"; view: View }
-  | { kind: "transition"; id: string; progress: number; from: View | null; to: View };
+  | { kind: "transition"; id: string; progress: number; from: View | null; to: View | null };
 
 export interface Sound {
   clip: Clip;
@@ -75,33 +75,60 @@ function view(clip: Clip, media: Media, frame: number, fps: number): View {
   };
 }
 
-/** The transition of `clips[i]` runs from `begin` for `duration` frames. */
-function transitionWindow(clips: Clip[], i: number) {
-  const clip = clips[i]!;
-  const before = clips[i - 1];
-  const joined = before && clipEnd(before) === clip.start ? before : null;
-  const duration = clip.transition!.duration;
-  // Between two clips it sits on the cut, after a gap it starts with the clip.
-  const begin = joined ? clip.start - Math.floor(duration / 2) : clip.start;
-  return { begin, duration, from: joined, to: clip };
+/** A transition on a track: on a cut between two clips, or at the loose start or end of one. */
+export interface TransitionSpan {
+  id: string;
+  /** First frame and length in frames. */
+  begin: number;
+  duration: number;
+  offset: number;
+  from: Clip | null;
+  to: Clip | null;
+  /** The clip whose `transition` / `transitionOut` holds it, and which of the two. */
+  owner: Clip;
+  side: "in" | "out";
+  joined: boolean;
+}
+
+/** Where a transition of the given length lies around a cut at `cut`. */
+export const windowAt = (cut: number, duration: number, offset: number) => cut - Math.round((duration * (1 - offset)) / 2);
+
+/** Every transition of a track in the order of the clips. */
+export function transitionSpans(clips: Clip[]): TransitionSpan[] {
+  const spans: TransitionSpan[] = [];
+  clips.forEach((clip, i) => {
+    const before = clips[i - 1];
+    const next = clips[i + 1];
+    const joinedBefore = !!before && clipEnd(before) === clip.start;
+    const joinedAfter = !!next && clipEnd(clip) === next.start;
+    if (joinedBefore) {
+      const t = clip.transition ?? before.transitionOut;
+      if (t) spans.push({ id: t.id, begin: windowAt(clip.start, t.duration, t.offset ?? 0), duration: t.duration, offset: t.offset ?? 0, from: before, to: clip, owner: clip.transition ? clip : before, side: clip.transition ? "in" : "out", joined: true });
+    } else if (clip.transition) {
+      const t = clip.transition;
+      spans.push({ id: t.id, begin: clip.start, duration: t.duration, offset: 0, from: null, to: clip, owner: clip, side: "in", joined: false });
+    }
+    if (!joinedAfter && clip.transitionOut) {
+      const t = clip.transitionOut;
+      spans.push({ id: t.id, begin: clipEnd(clip) - t.duration, duration: t.duration, offset: 0, from: clip, to: null, owner: clip, side: "out", joined: false });
+    }
+  });
+  return spans;
 }
 
 function trackLayer(track: Track, frame: number, fps: number, media: Map<string, Media>): Layer | null {
   const clips = track.clips;
-  for (let i = 0; i < clips.length; i++) {
-    const clip = clips[i]!;
-    if (!clip.transition) continue;
-    const span = transitionWindow(clips, i);
+  for (const span of transitionSpans(clips)) {
     if (frame < span.begin || frame >= span.begin + span.duration) continue;
-    const toMedia = media.get(span.to.media);
+    const toMedia = span.to && media.get(span.to.media);
     const fromMedia = span.from && media.get(span.from.media);
-    if (!toMedia) continue;
+    if ((span.to && !toMedia) || (span.from && !fromMedia)) continue;
     return {
       kind: "transition",
-      id: clip.transition.id,
+      id: span.id,
       progress: (frame - span.begin) / span.duration,
       from: span.from && fromMedia ? view(span.from, fromMedia, frame, fps) : null,
-      to: view(span.to, toMedia, frame, fps),
+      to: span.to && toMedia ? view(span.to, toMedia, frame, fps) : null,
     };
   }
   const clip = clips.find((c) => c.start <= frame && frame < clipEnd(c));

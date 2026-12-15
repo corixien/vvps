@@ -10,6 +10,21 @@ export interface GraphicInfo {
   name: string;
   description: string;
   params: Record<string, string | number>;
+  /** Names to show instead of the keys. */
+  labels?: Record<string, string>;
+  /** How a parameter is edited: a choice, a switch or a slider; otherwise a field or colour. */
+  controls?: Record<string, GraphicControl>;
+}
+
+export interface GraphicControl {
+  options?: Record<string, string>;
+  toggle?: boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  /** Show 0 to 1 as 0 to 100 %. */
+  percent?: boolean;
 }
 
 /** Every font family a design draws with. */
@@ -36,7 +51,7 @@ export interface GraphicFrame {
 const TIMEOUT = 5000;
 
 type Reply =
-  | { type: "info"; name: string; description: string; params: GraphicInfo["params"] }
+  | { type: "info"; name: string; description: string; params: GraphicInfo["params"]; labels?: GraphicInfo["labels"]; controls?: GraphicInfo["controls"] }
   | { type: "frame"; id: number; bitmap: ImageBitmap }
   | { type: "font-ready"; family: string; error?: string }
   | { type: "error"; id?: number; message: string };
@@ -83,7 +98,7 @@ class Graphic {
         if (data.type === "info") {
           clearTimeout(timer);
           URL.revokeObjectURL(url);
-          resolve({ name: data.name, description: data.description, params: data.params });
+          resolve({ name: data.name, description: data.description, params: data.params, labels: data.labels, controls: data.controls });
           return;
         }
         if (data.type === "font-ready") {

@@ -224,9 +224,9 @@ fn channels(source: &Path) -> u32 {
     run(command).ok().and_then(|out| String::from_utf8_lossy(&out).trim().parse().ok()).unwrap_or(1)
 }
 
-/// Loudest sample of every 20 ms as one byte, for drawing the waveform. The first
+/// Loudest sample of every 2.5 ms as one byte, for drawing the waveform. The first
 /// byte of the file is the number of channels drawn (1 or 2), then come the
-/// peaks of all channels of one 20 ms block, block after block.
+/// peaks of all channels of one 2.5 ms block, block after block.
 pub fn peaks(source: &Path, out: &Path) -> Result<(), String> {
     let count = channels(source).clamp(1, 2) as usize;
     let mut command = tool("ffmpeg");
@@ -234,8 +234,8 @@ pub fn peaks(source: &Path, out: &Path) -> Result<(), String> {
     command.args(["-vn", "-ac", &count.to_string(), "-ar", "8000", "-f", "s16le", "pipe:1"]);
     let raw = run(command)?;
     let mut peaks = vec![count as u8];
-    // 160 samples per channel are 20 ms.
-    for block in raw.chunks(160 * count * 2) {
+    // 20 samples per channel at 8 kHz are 2.5 ms: fine enough to zoom in to single words and breaths.
+    for block in raw.chunks(20 * count * 2) {
         for channel in 0..count {
             let max = block
                 .chunks_exact(2 * count)
@@ -248,9 +248,9 @@ pub fn peaks(source: &Path, out: &Path) -> Result<(), String> {
     std::fs::write(out, peaks).map_err(|e| e.to_string())
 }
 
-/// Number of pictures in the strip of a video: about one a second, at most 150.
+/// Number of pictures in the strip of a video: two a second, at most 150.
 pub fn strip_count(duration: f64) -> u32 {
-    (duration.ceil() as u32).clamp(1, 150)
+    ((duration * 2.0).ceil() as u32).clamp(1, 150)
 }
 
 /// Small pictures spread over the video, side by side in one JPEG.
@@ -259,7 +259,7 @@ pub fn strip(source: &Path, duration: f64, out: &Path) -> Result<(), String> {
     let rate = count as f64 / duration.max(0.1);
     let mut command = tool("ffmpeg");
     command.args(["-v", "error", "-y", "-i"]).arg(source);
-    command.args(["-an", "-vf", &format!("fps={rate:.6},scale=160:90:force_original_aspect_ratio=increase,crop=160:90,tile={count}x1")]);
+    command.args(["-an", "-vf", &format!("fps={rate:.6},scale=256:144:force_original_aspect_ratio=increase,crop=256:144,tile={count}x1")]);
     command.args(["-frames:v", "1", "-q:v", "5"]).arg(out);
     run(command).map(|_| ())
 }

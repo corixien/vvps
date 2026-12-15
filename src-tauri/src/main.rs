@@ -89,6 +89,7 @@ fn main() {
             api::rename_project,
             api::recent_projects,
             api::forget_project,
+            api::delete_graphic,
             api::reveal,
             api::set_ui,
             api::answer_frame,

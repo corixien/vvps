@@ -5,7 +5,7 @@ import { effectInfo } from "../engine/effects";
 import { BEZIER, valueAt } from "../engine/keyframes";
 import type { Clip, Ease, Handles, Key } from "../types";
 import { PROPS, propLabel } from "./ClipPanel";
-import { drag } from "./controls";
+import { drag, Select } from "./controls";
 import { Close, Diamond, Trash } from "./Icons";
 import { contextMenu } from "./Popups";
 
@@ -241,7 +241,7 @@ export function CurveEditor({ clip, fps, frame, curves, toggleCurve, seek, close
 
   return (
     <section className="curve-editor" aria-label="Kurven">
-      <div className="ce-bar">
+      <div className="ce-head">
         <div className="ce-chips">
           {shown.length === 0 && <span className="muted">Keine Kurve gewählt</span>}
           {shown.map((prop, i) => (
@@ -255,67 +255,62 @@ export function CurveEditor({ clip, fps, frame, curves, toggleCurve, seek, close
             </span>
           ))}
         </div>
-        <div className="ce-tools">
-          {key && (
-            <>
-              <label className="ce-field">
-                Zeit
-                <input
-                  key={`t${selected}${key.t}`}
-                  type="number"
-                  step={0.05}
-                  min={0}
-                  defaultValue={(key.t / fps).toFixed(2)}
-                  onBlur={(e) => {
-                    const t = Math.round(Number(e.target.value) * fps);
-                    const lowest = selected > 0 ? stored[selected - 1]!.t + 1 : 0;
-                    const highest = selected < stored.length - 1 ? stored[selected + 1]!.t - 1 : clip.duration;
-                    if (Number.isFinite(t) && t !== key.t) edit(selected, { t: Math.min(highest, Math.max(lowest, t)) });
-                  }}
-                  onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                />
-                s
-              </label>
-              <label className="ce-field">
-                Wert
-                <input
-                  key={`v${selected}${key.v}`}
-                  type="number"
-                  step={Math.abs(hi - lo) > 20 ? 1 : 0.05}
-                  defaultValue={Number(key.v.toFixed(3))}
-                  onBlur={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v !== key.v) edit(selected, { v: Math.min(hi, Math.max(lo, v)) });
-                  }}
-                  onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                />
-              </label>
-              <span className="ce-eases">
-                {eases.map((ease) => (
-                  <button
-                    type="button"
-                    key={ease.id}
-                    className={key.e === ease.id ? "on" : ""}
-                    data-tip={ease.label}
-                    onClick={() => edit(selected, { e: ease.id, b: ease.id === "bezier" ? (handlesOf(key) ?? BEZIER) : undefined })}
-                  >
-                    {ease.short}
-                  </button>
-                ))}
-              </span>
-              <button type="button" className="icon" data-tip="Keyframe löschen" aria-label="Keyframe löschen" onClick={() => void save(stored.filter((_, j) => j !== selected))}>
-                <Trash size={14} />
-              </button>
-            </>
+        <button type="button" className="icon" data-tip="Keyframe an der Abspielposition" aria-label="Keyframe hinzufügen" disabled={!active} onClick={addHere}>
+          <Diamond size={13} />
+        </button>
+        <button type="button" className="icon" data-tip="Kurven schließen" aria-label="Kurven schließen" onClick={close}>
+          <Close size={13} />
+        </button>
+      </div>
+      {key && (
+        <div className="ce-key">
+          <label className="ce-field">
+            <span>Zeit</span>
+            <input
+              key={`t${selected}${key.t}`}
+              type="number"
+              step={0.05}
+              min={0}
+              defaultValue={(key.t / fps).toFixed(2)}
+              onBlur={(e) => {
+                const t = Math.round(Number(e.target.value) * fps);
+                const lowest = selected > 0 ? stored[selected - 1]!.t + 1 : 0;
+                const highest = selected < stored.length - 1 ? stored[selected + 1]!.t - 1 : clip.duration;
+                if (Number.isFinite(t) && t !== key.t) edit(selected, { t: Math.min(highest, Math.max(lowest, t)) });
+              }}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+            <span>s</span>
+          </label>
+          <label className="ce-field">
+            <span>Wert</span>
+            <input
+              key={`v${selected}${key.v}`}
+              type="number"
+              step={Math.abs(hi - lo) > 20 ? 1 : 0.05}
+              defaultValue={Number(key.v.toFixed(3))}
+              onBlur={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v) && v !== key.v) edit(selected, { v: Math.min(hi, Math.max(lo, v)) });
+              }}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+          </label>
+          {eases.length > 0 && (
+            <label className="ce-field grow">
+              <span>Verlauf</span>
+              <Select
+                value={key.e}
+                options={eases.map((ease) => ({ value: ease.id, label: ease.label }))}
+                onChange={(id) => edit(selected, { e: id, b: id === "bezier" ? (handlesOf(key) ?? BEZIER) : undefined })}
+              />
+            </label>
           )}
-          <button type="button" className="icon" data-tip="Keyframe an der Abspielposition" aria-label="Keyframe hinzufügen" disabled={!active} onClick={addHere}>
-            <Diamond size={13} />
-          </button>
-          <button type="button" className="icon" data-tip="Kurven schließen" aria-label="Kurven schließen" onClick={close}>
-            <Close size={13} />
+          <button type="button" className="icon" data-tip="Keyframe löschen" aria-label="Keyframe löschen" onClick={() => void save(stored.filter((_, j) => j !== selected))}>
+            <Trash size={14} />
           </button>
         </div>
-      </div>
+      )}
       <div className="ce-graph" ref={box}>
         {shown.length === 0 ? (
           <p className="muted">Beim Wert im Eigenschaften-Feld auf das Wellen-Symbol klicken, um seine Kurve hier zu bearbeiten.</p>

@@ -4,7 +4,8 @@ use std::path::Path;
 
 use serde_json::json;
 
-const FILES: [(&str, &str); 6] = [
+const FILES: [(&str, &str); 7] = [
+    (".claude/skills/video-design/SKILL.md", include_str!("../templates/video-design.md")),
     (".claude/skills/grafiken/SKILL.md", include_str!("../templates/grafiken.md")),
     ("CLAUDE.md", include_str!("../templates/CLAUDE.md")),
     (".claude/skills/schnitt/SKILL.md", include_str!("../templates/schnitt.md")),
@@ -24,7 +25,14 @@ fn write(path: &Path, content: &str) -> Result<(), String> {
 const STYLE: &str = "Du arbeitest als Cutter im Videoeditor VVPS. Der Mensch sieht jede Änderung live. \
 Antworte auf Deutsch und sehr knapp: nach einer Aktion ein bis zwei kurze Sätze (was geändert wurde, \
 wo man es sieht). Keine Zwischenberichte, keine Aufzählung deiner Schritte, keine Zusammenfassung am \
-Ende, keine ungefragten Vorschläge. Rückfragen nur, wenn du ohne Antwort nicht weiterkommst, und dann kurz.\n";
+Ende, keine ungefragten Vorschläge. Rückfragen nur, wenn du ohne Antwort nicht weiterkommst, und dann kurz.\n\
+\n\
+Video-Design: Der Mensch wählt im Menü Video Design ein Design für das ganze Video. Rufe zu Beginn jedes \
+Gesprächs get_project auf und benutze für alles, was du zeichnest (Titel, Bauchbinden, Formen, eigene \
+Motion Graphics, Untertitel-Akzent), ausdrücklich dieses Design: Farben, Schriften, Rundung und Bewegung \
+aus dem Feld design, Hinweise dazu in design.notes. Lies dafür den Skill video-design. Steht in get_project \
+das Feld design_geaendert, frage den Menschen zuerst kurz, ob du eigene Motion Graphics an das neue Design \
+anpassen sollst.\n";
 
 /// The instructions of the first version. A file that still reads like this was
 /// never touched and can safely be replaced.

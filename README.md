@@ -5,12 +5,14 @@ während man live zuschaut und jederzeit selbst eingreifen kann.
 
 ## Titel und Grafiken
 
-Im Menü **Titel** liegen animierte Vorlagen (Titel, Bauchbinde, Untertitel Wort für Wort,
-Stichpunkte, Balkendiagramm, Zahl, Markierung, Kapitel). Texte ändert man beim ausgewählten Clip
+Im Menü **Grafik** liegen animierte Vorlagen (Titel, Bauchbinde, Untertitel Wort für Wort,
+Stichpunkte, Balkendiagramm, Zahl, Markierung, Kapitel) und Formen (Rechteck, Kreis, Dreieck, Raute,
+Stern, Pfeil, Linie) mit Füll- und Randfarbe, Randdicke und Randart. Eigene Grafiken aus dem Projekt
+stehen getrennt darunter und lassen sich dort löschen. Texte ändert man beim ausgewählten Clip
 unter **Inhalt**. Das Aussehen aller Vorlagen zusammen (Farben, Schriften, Formen, Bewegung) steht
 im Menü **Video Design**: zehn fertige Designs, dazu ein Editor, in dem man Teile im Bild
 verschiebt, vergrößert, ergänzt und entfernt und eigene Designs speichert. Die zehn mitgelieferten
-Schriften sind frei lizenziert (`src/assets/fonts/README.md`). Claude kann eigene Grafiken schreiben. Jede ist eine kleine
+Schriften sind frei lizenziert (`src/assets/fonts/README.md`). Claude benutzt für alles, was er zeichnet, das gewählte Design und fragt nach, wenn du es geändert hast und eigene Motion Graphics im Projekt liegen (Skill `video-design` mit Vorlagen je Design). Claude kann eigene Grafiken schreiben. Jede ist eine kleine
 JavaScript-Datei in `grafiken/` im Projektordner und läuft abgeschottet, ohne Zugriff auf App
 oder Netz.
 
@@ -31,11 +33,16 @@ Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projek
 
 **Schneiden**
 - Beliebig viele Video- und Tonspuren (benennen, verschieben, sperren, stumm, solo, ausblenden),
-  Spurhöhe klein, mittel oder groß; Bildleiste und Tonwellen (Mono oder Stereo) in den Clips
+  Spurhöhe klein, mittel oder groß; Bilder (zwei je Sekunde) und Tonwellen (Spitzen und Durchschnitt,
+  Mono oder Stereo, bis auf 2,5 ms genau) in den Clips
 - Werkzeugleiste links der Timeline; Magnet an oder aus (Alt dreht ihn beim Ziehen um)
 - Gruppen: Clips gemeinsam wählen, verschieben und kopieren
 - In- und Out-Punkt in der Timeline ziehen und wieder entfernen; Marker verschieben und ändern
-- Übergänge als Block auf dem Schnitt: Kanten ziehen für die Länge, Klick zum Ändern
+- Übergänge: jeder Clip hat Eingang und Ausgang; am Schnitt ist es derselbe Block für beide Clips.
+  Kanten ziehen für die Länge, der Block lässt sich vor oder hinter den Schnitt schieben; schiebt man
+  einen Clip weg, behält jeder seine Hälfte
+- Clipfarben und eigene Namen (Rechtsklick oder Clip-Eigenschaften)
+- Spurköpfe: Lautstärke-Regler, Höhe je Spur (unten ziehen) und Breite ziehbar
 - Klick in die Timeline setzt die Abspielposition
 - Verlauf im Menü Bearbeiten (beliebig weit zurückspringen), automatische Sicherungen in
   `.vvps/backups`

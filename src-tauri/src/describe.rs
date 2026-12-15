@@ -3,11 +3,18 @@
 use serde_json::{json, Map, Value};
 
 use crate::effects;
-use crate::model::{Clip, Project};
+use crate::model::{Clip, Project, Transition};
 
 pub fn describe(project: &Project) -> Value {
     let fps = project.timeline.fps as f64;
     let secs = |f: u32| json!((f as f64 / fps * 1000.0).round() / 1000.0);
+    let transition = |t: &Transition| {
+        let mut out = json!({"id": t.id, "duration": secs(t.duration)});
+        if t.offset != 0.0 {
+            out["offset"] = json!(t.offset);
+        }
+        out
+    };
     let defaults = serde_json::to_value(Clip::default()).unwrap_or_default();
     let clip = |c: &Clip| {
         let mut out = Map::new();
@@ -17,7 +24,7 @@ pub fn describe(project: &Project) -> Value {
         out.insert("end".into(), secs(c.end()));
         out.insert("offset".into(), json!(c.offset));
         let all = serde_json::to_value(c).unwrap_or_default();
-        let skip = ["id", "media", "start", "duration", "offset", "fadeIn", "fadeOut", "transition", "keys", "effects"];
+        let skip = ["id", "media", "start", "duration", "offset", "fadeIn", "fadeOut", "transition", "transitionOut", "keys", "effects"];
         for (key, value) in all.as_object().into_iter().flatten() {
             if !skip.contains(&key.as_str()) && *value != defaults[key] {
                 out.insert(key.clone(), value.clone());
@@ -30,7 +37,10 @@ pub fn describe(project: &Project) -> Value {
             out.insert("fade_out".into(), secs(c.fade_out));
         }
         if let Some(t) = &c.transition {
-            out.insert("transition".into(), json!({"id": t.id, "duration": secs(t.duration)}));
+            out.insert("transition".into(), transition(t));
+        }
+        if let Some(t) = &c.transition_out {
+            out.insert("transition_out".into(), transition(t));
         }
         if !c.keys.is_empty() {
             let curves: Map<String, Value> = c
@@ -111,9 +121,22 @@ pub fn describe(project: &Project) -> Value {
     if tl.mark_in.is_some() || tl.mark_out.is_some() {
         out["range"] = json!({"in": tl.mark_in.map(&secs), "out": tl.mark_out.map(&secs)});
     }
-    if let Some(design) = &tl.design {
-        out["design"] = design.clone();
+    // The design that is in effect, always: Claude is meant to use it for everything it draws.
+    let design = tl.design.clone().unwrap_or_else(|| {
+        let mut standard = crate::commands::DESIGNS[0].clone();
+        standard.as_object_mut().map(|o| o.remove("notes"));
+        standard
+    });
+    let mut shown = design.clone();
+    if let Some(layouts) = shown.as_object_mut().and_then(|o| o.remove("layouts")) {
+        let kinds: Vec<&String> = layouts.as_object().map(|o| o.keys().collect()).unwrap_or_default();
+        shown["frei_geaenderte_grafiken"] = json!(kinds);
     }
+    if let Some(found) = design["id"].as_str().and_then(crate::commands::preset) {
+        shown["notes"] = found["notes"].clone();
+    }
+    out["design"] = shown;
+    out["verfuegbare_designs"] = json!(crate::commands::DESIGNS.iter().filter_map(|d| d["id"].as_str()).collect::<Vec<_>>());
     if !tl.captions.is_empty() {
         out["captions"] = json!({
             "count": tl.captions.len(),

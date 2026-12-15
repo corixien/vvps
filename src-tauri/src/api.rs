@@ -56,6 +56,31 @@ pub async fn rename_project(app: AppHandle, name: String) -> Result<(), String> 
     editor::rename(&app, &name)
 }
 
+/// Deletes a graphic of the project that is not one of the built-in ones and is not in use.
+#[tauri::command]
+pub fn delete_graphic(app: AppHandle, name: String) -> Result<(), String> {
+    use crate::graphics;
+    if graphics::is_template(&name) {
+        return Err("Die mitgelieferten Grafiken bleiben.".into());
+    }
+    {
+        let editor = editor(&app);
+        let mut store = lock(&editor.store);
+        let id = graphics::id(&name);
+        let used = store.project.timeline.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.media == id).count();
+        if used > 0 {
+            return Err(format!("Die Grafik wird von {used} Clip(s) benutzt. Lösche erst die Clips."));
+        }
+        let path = graphics::file(&store.dir, &name)?;
+        if path.exists() {
+            std::fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+        store.project.media.retain(|m| m.id != id);
+        store.save()?;
+    }
+    editor::reload_graphic(&app)
+}
+
 #[tauri::command]
 pub fn recent_projects(app: AppHandle) -> Value {
     editor::recent_list(&app)

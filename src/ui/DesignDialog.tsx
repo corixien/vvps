@@ -78,14 +78,17 @@ export function DesignDialog({ project, close }: { project: Project; close: () =
   const sample = KINDS.find((k) => k.id === kind)!;
   const portrait = project.height > project.width;
   const ratio = project.width / project.height;
-  const [room, setRoom] = useState(innerWidth);
+  // The picture takes the width its column has, whatever the window.
+  const stage = useRef<HTMLElement>(null);
+  const [room, setRoom] = useState(520);
   useEffect(() => {
-    const on = () => setRoom(innerWidth);
-    addEventListener("resize", on);
-    return () => removeEventListener("resize", on);
+    const el = stage.current;
+    if (!el) return;
+    const watch = new ResizeObserver(() => setRoom(Math.floor(el.clientWidth)));
+    watch.observe(el);
+    return () => watch.disconnect();
   }, []);
-  // What is left of the window next to the list of designs and the settings.
-  const wide = Math.max(400, Math.min(760, room - 760));
+  const wide = Math.max(240, Math.min(820, room));
   const cw = portrait ? Math.round(wide * 0.42) : wide;
   const ch = Math.round(cw / ratio);
   const scale = Math.min(cw, ch) / 1080;
@@ -300,7 +303,7 @@ export function DesignDialog({ project, close }: { project: Project; close: () =
           ))}
         </aside>
 
-        <section className="design-stage">
+        <section className="design-stage" ref={stage}>
           <div className="row design-kinds">
             {KINDS.map((k) => (
               <button type="button" key={k.id} className={kind === k.id ? "chip active" : "chip"} onClick={() => choose(k.id)}>

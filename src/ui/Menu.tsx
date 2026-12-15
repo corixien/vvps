@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from "react-dom";
 
 export type Item =
-  | { label: string; run: () => void; keys?: string; disabled?: boolean; checked?: boolean; danger?: boolean }
+  | { label: string; run: () => void; keys?: string; disabled?: boolean; checked?: boolean; danger?: boolean; color?: string }
   | { heading: string }
   | "line";
 
@@ -25,6 +25,7 @@ export function MenuList({ items, close }: { items: Item[]; close: () => void })
             }}
           >
             <span className="check">{item.checked ? "✓" : ""}</span>
+            {item.color && <i className="dot" style={{ background: item.color }} />}
             <span className="text">{item.label}</span>
             {item.keys && <span className="keys">{item.keys}</span>}
           </button>

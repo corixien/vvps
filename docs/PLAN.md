@@ -65,5 +65,16 @@ Mit dem Nutzer abgestimmt:
   Worker, dieselbe Datei). Schriften: zehn freie (OFL) aus google/fonts, Lizenz je Ordner.
 - **Kurven-Editor** unter der Vorschau, Bézier-Griffe je Keyframe (`bezier`).
 - Zusätze: Spurhöhe, helles Design, Pegel und Solo, Verlauf und Sicherungen.
-- Noch offen: Clipfarben und Beschriftungen, Spurregler (Fader) direkt im Spurkopf (die
-  Lautstärke steht im Spurmenü), eigene Designs als Dateien in `%USERPROFILE%\.vvps`.
+- Noch offen: eigene Designs als Dateien in `%USERPROFILE%\.vvps` (jetzt im Browserspeicher).
+
+## Runde 4 (15.12.2026)
+
+- **Übergänge** neu (mit dem Nutzer abgestimmt): Eingang und Ausgang je Clip, ein Übergang je
+  Schnitt für beide Clips, Lage -1 bis 1 vor/hinter dem Schnitt (Regler und Ziehen), beim
+  Wegschieben behält jeder Clip seine Hälfte und blendet gegen Schwarz bzw. das Bild darunter.
+- Menü Titel heißt **Grafik** und hat Formen; eigene Grafiken getrennt, löschbar (`delete_graphic`).
+- Video-Design für Claude: `design` und `notes` in `get_project`, Skill `video-design`, `set_design`
+  mit `preset`, Hinweis `design_geaendert` einmal nach einer Änderung (Zustand in
+  `.vvps/design-told.txt`). Die zehn Designs liegen in `src/engine/designs.json`.
+- Clipfarben und Namen (`set_label`), Spurregler im Spurkopf, Spurhöhe je Spur (`set_track height`),
+  Spurkopfbreite ziehbar, Tonwellen mit Durchschnitt und feinerem Zoom, Bilder je 0,5 s.

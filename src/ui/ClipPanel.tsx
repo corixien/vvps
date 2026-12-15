@@ -7,7 +7,8 @@ import { effectInfo, EFFECTS, GROUPS, hasPicture, type ParamInfo } from "../engi
 import type { GraphicInfo } from "../engine/graphics";
 import { valueAt } from "../engine/keyframes";
 import { TRANSITIONS } from "../engine/transitions";
-import type { Blend, Clip, Effect, Media, Track } from "../types";
+import { CLIP_COLORS } from "../labels";
+import { clipEnd, type Blend, type Clip, type Effect, type Media, type Track, type Transition } from "../types";
 import { ColorPicker, Segmented, Select, Slider, Toggle } from "./controls";
 import { Chevron, Curve, Diamond, Down, Left, Plus, Reset, Right, Trash, Up } from "./Icons";
 import { Dropdown, MenuList, type Item } from "./Menu";
@@ -333,9 +334,44 @@ function GraphicParams({ p, info }: { p: ClipPanelProps; info: GraphicInfo }) {
       if (!Number.isNaN(next)) set(next);
     };
     const color = typeof fallback === "string" && /^#[0-9a-f]{6}$/i.test(fallback);
+    const control = info.controls?.[key];
+    const name = info.labels?.[key] ?? label;
+    if (control?.options) {
+      return (
+        <div className="prop wide" key={`${p.clip.id}:${key}`}>
+          <span className="prop-label">{name}</span>
+          <Select value={String(value)} options={Object.entries(control.options).map(([v, l]) => ({ value: v, label: l }))} onChange={set} />
+        </div>
+      );
+    }
+    if (control?.toggle) {
+      return (
+        <div className="prop wide" key={`${p.clip.id}:${key}`}>
+          <Toggle on={Number(value) !== 0} onChange={(on) => set(on ? 1 : 0)} label={name} />
+        </div>
+      );
+    }
+    if (control?.min !== undefined && control.max !== undefined) {
+      return (
+        <div className="prop wide" key={`${p.clip.id}:${key}`}>
+          <span className="prop-label">{name}</span>
+          <Slider
+            value={Number(value)}
+            min={control.min}
+            max={control.max}
+            step={control.step ?? 1}
+            factor={control.percent ? 100 : 1}
+            unit={control.percent ? " %" : (control.unit ?? "")}
+            reset={Number(fallback)}
+            preview={(v) => show(p, { params: { [key]: v } })}
+            commit={set}
+          />
+        </div>
+      );
+    }
     return (
       <div className="prop wide" key={`${p.clip.id}:${key}:${value}`}>
-        <span className="prop-label">{label}</span>
+        <span className="prop-label">{name}</span>
         {color ? (
           <ColorPicker value={String(value)} preview={(v) => show(p, { params: { [key]: v } })} commit={set} />
         ) : (
@@ -357,7 +393,38 @@ export function ClipPanel(p: ClipPanelProps) {
   const sound = !!media?.hasAudio;
   const timed = media?.kind === "video" || media?.kind === "audio";
   const set = (props: Record<string, unknown>) => void run({ cmd: "set_clip", clip: clip.id, ...props });
-  const transition = (id: string | null, duration?: number) => void run({ cmd: "set_transition", clip: clip.id, transition: id, duration });
+  const index = track.clips.findIndex((c) => c.id === clip.id);
+  const touchesBefore = index > 0 && clipEnd(track.clips[index - 1]!) === clip.start;
+  const touchesAfter = index >= 0 && index + 1 < track.clips.length && clipEnd(clip) === track.clips[index + 1]!.start;
+  const transition = (side: "in" | "out", id: string | null, change: { duration?: number; offset?: number } = {}) =>
+    void run({ cmd: "set_transition", clip: clip.id, side, transition: id, ...change });
+  const transitionBlock = (side: "in" | "out", current: Transition | null | undefined, joined: boolean) => (
+    <div className="transition-edit" key={side}>
+      <span className="prop-label">{side === "in" ? "Eingang" : "Ausgang"}</span>
+      <Select
+        value={current?.id ?? ""}
+        options={[{ value: "", label: "Harter Schnitt" }, ...TRANSITIONS.map((t) => ({ value: t.id, label: t.name, group: t.group === "ruhig" ? "Ruhig" : "Edit" }))]}
+        onChange={(id) => transition(side, id || null)}
+      />
+      {current && (
+        <>
+          <div className="prop">
+            <span className="prop-label">Länge</span>
+            <Slider value={current.duration / fps} min={0.1} max={3} step={0.05} unit=" s" commit={(duration) => transition(side, current.id, { duration })} />
+          </div>
+          {joined && (
+            <div className="prop">
+              <span className="prop-label">Lage</span>
+              <Slider value={current.offset ?? 0} min={-1} max={1} step={0.05} factor={100} unit=" %" reset={0} commit={(offset) => transition(side, current.id, { offset })} />
+            </div>
+          )}
+        </>
+      )}
+      <p className="hint">
+        {joined ? "Gilt für beide Clips am Schnitt. Lage: −100 % ganz davor, 0 mittig, 100 % ganz danach." : current ? "Hier liegt kein Nachbar an: der Clip blendet gegen Schwarz bzw. das Bild darunter." : "Kein Nachbar am Schnitt."}
+      </p>
+    </div>
+  );
 
   const addable = EFFECTS.filter((e) => (e.group === "ton" ? sound : picture));
   const effectItems = GROUPS.flatMap((group): Item[] => {
@@ -375,6 +442,30 @@ export function ClipPanel(p: ClipPanelProps) {
         <span data-tip={media?.path}>{info?.name ?? media?.name ?? clip.media}</span>
         <small>{(clip.duration / fps).toFixed(2).replace(".", ",")} s</small>
       </header>
+      <div className="clip-label">
+        <input
+          key={clip.id + (clip.label ?? "")}
+          defaultValue={clip.label ?? ""}
+          placeholder="Eigener Name"
+          maxLength={60}
+          aria-label="Name des Clips in der Timeline"
+          onBlur={(e) => e.target.value.trim() !== (clip.label ?? "") && void run({ cmd: "set_label", clips: [clip.id], label: e.target.value })}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        />
+        <span className="color-dots">
+          {CLIP_COLORS.map((c) => (
+            <button
+              type="button"
+              key={c.hex}
+              className={clip.color === c.hex ? "dot on" : "dot"}
+              style={{ background: c.hex }}
+              data-tip={clip.color === c.hex ? `${c.name} entfernen` : c.name}
+              aria-label={c.name}
+              onClick={() => void run({ cmd: "set_label", clips: [clip.id], color: clip.color === c.hex ? "" : c.hex })}
+            />
+          ))}
+        </span>
+      </div>
       {track.locked && <p className="hint">Die Spur ist gesperrt.</p>}
       <fieldset disabled={track.locked}>
         {info && (
@@ -470,21 +561,9 @@ export function ClipPanel(p: ClipPanelProps) {
           </Dropdown>
         </Section>
         {picture && (
-          <Section id="transition" title="Übergang" closed={!clip.transition}>
-            <Select
-              value={clip.transition?.id ?? ""}
-              options={[
-                { value: "", label: "Harter Schnitt" },
-                ...TRANSITIONS.map((t) => ({ value: t.id, label: t.name, group: t.group === "ruhig" ? "Ruhig" : "Edit" })),
-              ]}
-              onChange={(id) => transition(id || null)}
-            />
-            {clip.transition && (
-              <div className="prop">
-                <span className="prop-label">Länge</span>
-                <Slider value={clip.transition.duration / fps} min={0.1} max={3} step={0.05} unit=" s" commit={(d) => transition(clip.transition!.id, d)} />
-              </div>
-            )}
+          <Section id="transition" title="Übergänge" closed={!clip.transition && !clip.transitionOut}>
+            {transitionBlock("in", clip.transition ?? (touchesBefore ? track.clips[index - 1]!.transitionOut : null), touchesBefore)}
+            {transitionBlock("out", clip.transitionOut ?? (touchesAfter ? track.clips[index + 1]!.transition : null), touchesAfter)}
           </Section>
         )}
       </fieldset>

@@ -14,8 +14,10 @@ deiner Änderungen sofort in Vorschau und Timeline und kann selbst eingreifen.
 - „Das hier“ meint den ausgewählten Clip oder die Abspielposition aus `get_project`.
 - Titel, Bauchbinden und Erklärgrafiken: `list_graphics`, dann `add_clip` mit `media: "g:…"` und
   `params`. Ihr Aussehen (Farben, Schriften, Formen) kommt aus dem Video-Design des Projekts
-  (`set_design`, Menü „Video Design“): nicht in jeder Grafik einzeln ändern. Für eigene Grafiken
-  den Skill `grafiken` nutzen.
+  (`set_design`, Menü „Video Design“): nicht in jeder Grafik einzeln ändern. Benutze für alles, was
+  du zeichnest, ausdrücklich dieses Design (`get_project` → `design`, Skill `video-design`). Für
+  eigene Grafiken den Skill `grafiken` nutzen. Steht in `get_project` `design_geaendert`, frage den
+  Menschen zuerst, ob du eigene Motion Graphics anpassen sollst.
 - Zoom, Kamerafahrt, Ein- und Ausfliegen: Keyframes (`set_keys`). Look, Greenscreen, Masken, Ton:
   `add_effect` (`list_effects`).
 - Untertitel: `transcribe`, dann `get_transcript`. Sprechpausen: `find_pauses` oder `cut_pauses`.

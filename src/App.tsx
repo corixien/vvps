@@ -11,6 +11,7 @@ import { effective, PRESETS, type Design } from "./engine/design";
 import { Player } from "./engine/player";
 import { renderGraphic, renderStill, renderVideo } from "./engine/render";
 import { TRANSITIONS } from "./engine/transitions";
+import { CLIP_COLORS } from "./labels";
 import { actionsFor, comboOf, useKeymap } from "./shortcuts";
 import { clipEnd, projectLength, type Clip, type EditorState, type ExportPlan, type ExportStatus, type Job, type Media, type Project, type Track } from "./types";
 import { CaptionPanel } from "./ui/CaptionPanel";
@@ -77,6 +78,7 @@ export function App() {
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const [exporting, setExporting] = useState<ExportStatus | null>(null);
   const [job, setJob] = useState<Job>({ state: "", what: "", progress: 0, message: "" });
+  const [transitionSide, setTransitionSide] = useState<"in" | "out">("in");
   const [dialog, setDialog] = useState<"export" | "shortcuts" | "design" | null>(null);
   const [start, setStart] = useState(false);
   const [importing, setImporting] = useState<string[] | null>(null);
@@ -365,8 +367,36 @@ export function App() {
 
   const added = (said: string[] | undefined) => said?.[0]?.match(/c\d+/g) ?? [];
 
-  const addGraphic = async (media: Media) => {
-    const ids = added(await run({ cmd: "add_clip", media: media.id, at: seconds }));
+  const BUILT_IN = ["titel", "bauchbinde", "wort-fuer-wort", "stichpunkte", "diagramm", "zahl", "markierung", "kapitel", "form"];
+  const SHAPES: [string, string][] = [["rechteck", "Rechteck"], ["kreis", "Kreis"], ["dreieck", "Dreieck"], ["raute", "Raute"], ["stern", "Stern"], ["pfeil", "Pfeil"], ["linie", "Linie"]];
+  const graphicItems = (): Item[] => {
+    const named = (m: Media) => infos[m.id]?.name ?? m.name;
+    const own = graphics.filter((m) => !BUILT_IN.includes(m.name));
+    const shape = graphics.find((m) => m.name === "form");
+    return [
+      { heading: "Vorlagen an der Abspielposition" },
+      ...graphics.filter((m) => BUILT_IN.includes(m.name) && m.name !== "form").map((m) => ({ label: named(m), run: () => void addGraphic(m) })),
+      ...(shape ? [{ heading: "Formen" } as Item, ...SHAPES.map(([form, label]): Item => ({ label, run: () => void addGraphic(shape, { form }) }))] : []),
+      ...(own.length
+        ? [
+            { heading: "Eigene Grafiken dieses Projekts" } as Item,
+            ...own.map((m): Item => ({ label: named(m), run: () => void addGraphic(m) })),
+            { heading: "Eigene Grafik löschen" } as Item,
+            ...own.map((m): Item => ({
+              label: named(m),
+              danger: true,
+              run: () =>
+                void confirm(`„${named(m)}“ löschen?`, { text: "Die Datei der Grafik wird aus dem Projektordner gelöscht. Das lässt sich nicht rückgängig machen.", ok: "Löschen", danger: true }).then((yes) => yes && call("delete_graphic", { name: m.name })),
+            })),
+          ]
+        : []),
+      "line" as const,
+      { heading: "Neue Grafiken schreibt Claude." },
+    ];
+  };
+
+  const addGraphic = async (media: Media, params?: Record<string, string | number>) => {
+    const ids = added(await run({ cmd: "add_clip", media: media.id, at: seconds, ...(params ? { params } : {}) }));
     if (!ids.length) return;
     setSelected(ids.slice(0, 1));
     // At its first frame a title is still invisible, so show it arrived.
@@ -579,6 +609,8 @@ export function App() {
     setMessage("");
   };
 
+  /** The clip and, if it is part of the selection, everything selected. */
+  const labelTargets = (clip: Clip) => (selected.includes(clip.id) ? selected : [clip.id]);
   const clipItems = (clip: Clip, track: Track, at: number): Item[] => {
     const media = project.media.find((m) => m.id === clip.media);
     const within = clip.start < at && at < clipEnd(clip);
@@ -595,6 +627,17 @@ export function App() {
       { label: "Gruppe auflösen", keys: k("ungroup"), disabled: !clip.group, run: ungroup },
       { label: "Löschen", keys: k("delete"), danger: true, run: () => remove(false) },
       { label: "Löschen und Lücke schließen", keys: k("rippleDelete"), danger: true, run: () => remove(true) },
+      "line",
+      { heading: "Farbe" },
+      ...CLIP_COLORS.map((c): Item => ({ label: c.name, color: c.hex, checked: clip.color === c.hex, run: () => void run({ cmd: "set_label", clips: labelTargets(clip), color: c.hex }) })),
+      { label: "Keine Farbe", disabled: !clip.color, run: () => void run({ cmd: "set_label", clips: labelTargets(clip), color: "" }) },
+      {
+        label: "Beschriften …",
+        run: () =>
+          void ask("Name des Clips", { value: clip.label ?? "", ok: "Speichern", placeholder: "leer lassen für den Dateinamen" }).then((label) => {
+            if (label !== null) void run({ cmd: "set_label", clips: labelTargets(clip), label });
+          }),
+      },
       "line",
       {
         label: "Ton auf eigene Spur legen",
@@ -731,29 +774,26 @@ export function App() {
             ]}
           />
           <Menu
-            label="Titel"
-            items={[
-              { heading: "An der Abspielposition einfügen" },
-              ...graphics.map((m) => ({ label: infos[m.id]?.name ?? m.name, run: () => void addGraphic(m) })),
-              "line",
-              { heading: "Eigene Grafiken? Frag Claude." },
-            ]}
+            label="Grafik"
+            items={graphicItems()}
           />
           <Menu
             label="Übergänge"
             items={[
-              { heading: primary ? "Auf den Schnitt vor dem ausgewählten Clip" : "Erst einen Clip auswählen" },
+              { heading: primary ? "Für den ausgewählten Clip" : "Erst einen Clip auswählen" },
+              { label: "Am Anfang (Eingang)", checked: transitionSide === "in", run: () => setTransitionSide("in") },
+              { label: "Am Ende (Ausgang)", checked: transitionSide === "out", run: () => setTransitionSide("out") },
               ...(["ruhig", "edit"] as const).flatMap((group): Item[] => [
                 { heading: group === "ruhig" ? "Ruhig" : "Edit" },
                 ...TRANSITIONS.filter((t) => t.group === group).map((t) => ({
                   label: t.name,
                   disabled: !primary,
-                  checked: primary?.clip.transition?.id === t.id,
-                  run: () => void run(...chosen.map(({ clip }) => ({ cmd: "set_transition", clip: clip.id, transition: t.id }))),
+                  checked: (transitionSide === "in" ? primary?.clip.transition : primary?.clip.transitionOut)?.id === t.id,
+                  run: () => void run(...chosen.map(({ clip }) => ({ cmd: "set_transition", clip: clip.id, side: transitionSide, transition: t.id }))),
                 })),
               ]),
               "line",
-              { label: "Entfernen", disabled: !primary?.clip.transition, run: () => void run(...chosen.map(({ clip }) => ({ cmd: "set_transition", clip: clip.id, transition: null }))) },
+              { label: "Entfernen", disabled: !(transitionSide === "in" ? primary?.clip.transition : primary?.clip.transitionOut), run: () => void run(...chosen.map(({ clip }) => ({ cmd: "set_transition", clip: clip.id, side: transitionSide, transition: null }))) },
             ]}
           />
           <Menu

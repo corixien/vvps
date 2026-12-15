@@ -28,6 +28,37 @@ fn list_graphics(app: &AppHandle) -> Vec<String> {
         .collect()
 }
 
+/// Tells Claude once when the human changed the design since the last look, if the project
+/// uses graphics of its own that may no longer fit.
+fn design_hint(dir: &std::path::Path, project: &crate::model::Project) -> Option<String> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let now = project.timeline.design.as_ref().map_or("standard".to_string(), |d| d.to_string());
+    let mut hasher = DefaultHasher::new();
+    now.hash(&mut hasher);
+    let stamp = format!("{:x}", hasher.finish());
+    let file = dir.join(".vvps/design-told.txt");
+    let before = std::fs::read_to_string(&file).ok();
+    if before.as_deref() == Some(stamp.as_str()) {
+        return None;
+    }
+    let _ = std::fs::write(&file, &stamp);
+    // The first look only notes the design.
+    before.as_ref()?;
+    let own: Vec<&str> = project
+        .media
+        .iter()
+        .filter(|m| m.kind == crate::model::MediaKind::Graphic && m.id.strip_prefix("g:").is_some_and(|n| !graphics::is_template(n)))
+        .filter(|m| project.timeline.tracks.iter().flat_map(|t| &t.clips).any(|c| c.media == m.id))
+        .map(|m| m.id.as_str())
+        .collect();
+    (!own.is_empty()).then(|| {
+        format!(
+            "Der Mensch hat das Video-Design geändert. Frage ihn jetzt zuerst kurz, ob du die eigenen Motion Graphics im Projekt ({}) an das neue Design anpassen sollst. Die mitgelieferten Vorlagen folgen dem Design von selbst. Mach nichts, bevor er geantwortet hat.",
+            own.join(", ")
+        )
+    })
+}
+
 /// Writes a graphic and draws it once. A broken one is not kept.
 fn save_graphic(app: &AppHandle, name: &str, code: &str) -> Result<Vec<Content>, String> {
     if code.len() > 200_000 {
@@ -135,7 +166,13 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
     let editor_state = editor(app);
     match name {
         "get_project" => {
-            let mut state = describe::describe(&lock(&editor_state.store).project);
+            let (mut state, hint) = {
+                let store = lock(&editor_state.store);
+                (describe::describe(&store.project), design_hint(&store.dir, &store.project))
+            };
+            if let Some(hint) = hint {
+                state["design_geaendert"] = json!(hint);
+            }
             let ui = lock(&editor_state.ui);
             state["playhead"] = json!(ui.playhead);
             state["selected"] = json!(ui.selected);

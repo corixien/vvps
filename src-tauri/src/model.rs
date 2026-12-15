@@ -77,8 +77,15 @@ pub struct Media {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Transition {
     pub id: String,
-    /// Frames, centred on the cut.
+    /// Frames.
     pub duration: u32,
+    /// Where it lies around the cut: -1 entirely before it, 0 centred, 1 entirely after it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -141,6 +148,16 @@ pub struct Clip {
     /// Clips with the same group move, trim and get selected together.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// The transition at the end of the clip. On a cut it is the same one as the `transition` of the
+    /// next clip; each keeps its half when the clips are moved apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_out: Option<Transition>,
+    /// Colour of the clip in the timeline, as `#rrggbb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// A name of its own shown on the clip instead of the file name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 impl Default for Clip {
@@ -175,6 +192,9 @@ impl Default for Clip {
             keys: BTreeMap::new(),
             effects: Vec::new(),
             group: None,
+            transition_out: None,
+            color: None,
+            label: None,
         }
     }
 }
@@ -233,6 +253,9 @@ pub struct Track {
     /// While any track is solo, only solo tracks are heard.
     #[serde(default, skip_serializing_if = "is_false")]
     pub solo: bool,
+    /// Height of the lane in the timeline in pixels; `None` follows the size setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
     /// Volume of the whole track.
     #[serde(default = "one")]
     pub volume: f64,
@@ -245,6 +268,12 @@ fn is_false(v: &bool) -> bool {
 }
 
 impl Track {
+    /// The transition on the cut between `clips[i]` and the clip after it, if they touch.
+    pub fn cut_transition(&self, i: usize) -> Option<&Transition> {
+        let (a, b) = (self.clips.get(i)?, self.clips.get(i + 1)?);
+        (a.end() == b.start).then(|| b.transition.as_ref().or(a.transition_out.as_ref())).flatten()
+    }
+
     pub fn new(id: impl Into<String>, kind: TrackKind) -> Self {
         Track {
             id: id.into(),
@@ -254,6 +283,7 @@ impl Track {
             hidden: false,
             locked: false,
             solo: false,
+            height: None,
             volume: 1.0,
             clips: Vec::new(),
         }

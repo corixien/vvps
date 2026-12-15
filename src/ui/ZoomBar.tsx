@@ -2,7 +2,7 @@
 import { useRef } from "react";
 import { drag } from "./controls";
 
-export const MAX_ZOOM = 400;
+export const MAX_ZOOM = 2400;
 export const MIN_ZOOM = 0.3;
 
 interface Props {
