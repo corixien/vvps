@@ -19,7 +19,7 @@ const TEMPLATES: [(&str, &str); 9] = [
 
 /// The first versions of the templates, with their own colours and shapes. A file that
 /// still reads like this was never edited and now follows the project's design.
-const FIRST: [(&str, &str); 8] = [
+const FIRST: [(&str, &str); 9] = [
     ("titel", include_str!("../graphics/v1/titel.js")),
     ("bauchbinde", include_str!("../graphics/v1/bauchbinde.js")),
     ("wort-fuer-wort", include_str!("../graphics/v1/wort-fuer-wort.js")),
@@ -28,6 +28,8 @@ const FIRST: [(&str, &str); 8] = [
     ("zahl", include_str!("../graphics/v1/zahl.js")),
     ("markierung", include_str!("../graphics/v1/markierung.js")),
     ("kapitel", include_str!("../graphics/v1/kapitel.js")),
+    // The first shapes had corners that did nothing: the file may be replaced by the better one.
+    ("form", include_str!("../graphics/v1/form.js")),
 ];
 
 fn untouched(path: &Path, name: &str) -> bool {

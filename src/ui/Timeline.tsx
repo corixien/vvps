@@ -561,7 +561,8 @@ export function Timeline(p: Props) {
       drag(
         e,
         (m) => {
-          last = Math.round(Math.min(400, Math.max(24, from + m.clientY - startY)));
+          // The grip is the top edge of the head: pulling it up makes this track taller.
+          last = Math.round(Math.min(400, Math.max(24, from + startY - m.clientY)));
           setHeightDrag({ id: t.id, height: last });
         },
         () => {
@@ -598,7 +599,7 @@ export function Timeline(p: Props) {
           </span>
         </div>
         {sound && row.height >= 44 && <Fader value={t.volume} commit={(volume) => set({ volume })} />}
-        <span className="head-grip" data-tip="Ziehen: Spur höher oder niedriger. Doppelklick: Standard" onPointerDown={resizeHeight} onDoubleClick={() => set({ height: 0 })} />
+        <span className="head-grip" data-tip="Obere Kante ziehen: nach oben höher, nach unten niedriger. Doppelklick: Standard" onPointerDown={resizeHeight} onDoubleClick={() => set({ height: 0 })} />
       </div>
     );
   };

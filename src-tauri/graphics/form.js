@@ -1,5 +1,31 @@
 // Formen mit Füllung und Rand: Rechteck, Kreis, Dreieck, Raute, Stern, Pfeil und Linie.
 // Farben und Randoptionen stellt man beim Clip unter „Inhalt“ ein.
+/** Corner points as a closed outline: rounded, cut off or sharp, by the size `r`. */
+function outline(ctx, points, mode, r) {
+  const n = points.length;
+  for (let i = 0; i < n; i++) {
+    const [p0, p1, p2] = [points[(i + n - 1) % n], points[i], points[(i + 1) % n]];
+    const d1 = Math.hypot(p0[0] - p1[0], p0[1] - p1[1]);
+    const d2 = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+    const k = mode === "spitz" ? 0 : Math.min(r, d1 / 2, d2 / 2);
+    if (k < 0.01) {
+      if (i) ctx.lineTo(p1[0], p1[1]);
+      else ctx.moveTo(p1[0], p1[1]);
+      continue;
+    }
+    const a = [p1[0] + ((p0[0] - p1[0]) * k) / d1, p1[1] + ((p0[1] - p1[1]) * k) / d1];
+    const b = [p1[0] + ((p2[0] - p1[0]) * k) / d2, p1[1] + ((p2[1] - p1[1]) * k) / d2];
+    if (i) ctx.lineTo(a[0], a[1]);
+    else ctx.moveTo(a[0], a[1]);
+    if (mode === "schraeg") ctx.lineTo(b[0], b[1]);
+    else {
+      const cos = ((p0[0] - p1[0]) * (p2[0] - p1[0]) + (p0[1] - p1[1]) * (p2[1] - p1[1])) / (d1 * d2);
+      ctx.arcTo(p1[0], p1[1], b[0], b[1], k * Math.tan(Math.acos(Math.max(-1, Math.min(1, cos))) / 2));
+    }
+  }
+  ctx.closePath();
+}
+
 graphic({
   name: "Form",
   description: "Rechteck, Kreis, Dreieck, Raute, Stern, Pfeil oder Linie mit Füllung, Rand und Einblendung",
@@ -37,7 +63,7 @@ graphic({
     randdicke: "Randdicke",
     strichart: "Randart",
     ecken: "Randecken",
-    radius: "Rundung",
+    radius: "Eckengröße",
     schatten: "Schatten",
     animation: "Erscheint",
   },
@@ -90,51 +116,43 @@ graphic({
     ctx.globalAlpha = clamp(alpha);
 
     // The outline of the shape around the middle point.
+    const corner = String(p.ecken);
+    const size = Math.max(0, Number(p.radius));
     ctx.beginPath();
     switch (form) {
       case "kreis":
         ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
         break;
       case "dreieck":
-        ctx.moveTo(0, -h / 2);
-        ctx.lineTo(w / 2, h / 2);
-        ctx.lineTo(-w / 2, h / 2);
-        ctx.closePath();
+        outline(ctx, [[0, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], corner, size);
         break;
       case "raute":
-        ctx.moveTo(0, -h / 2);
-        ctx.lineTo(w / 2, 0);
-        ctx.lineTo(0, h / 2);
-        ctx.lineTo(-w / 2, 0);
-        ctx.closePath();
+        outline(ctx, [[0, -h / 2], [w / 2, 0], [0, h / 2], [-w / 2, 0]], corner, size);
         break;
-      case "stern":
+      case "stern": {
+        const tips = [];
         for (let i = 0; i < 10; i++) {
           const a = -Math.PI / 2 + (i * Math.PI) / 5;
           const r = i % 2 ? 0.42 : 1;
-          const px = Math.cos(a) * (w / 2) * r;
-          const py = Math.sin(a) * (h / 2) * r;
-          if (i) ctx.lineTo(px, py);
-          else ctx.moveTo(px, py);
+          tips.push([Math.cos(a) * (w / 2) * r, Math.sin(a) * (h / 2) * r]);
         }
-        ctx.closePath();
+        outline(ctx, tips, corner, size);
         break;
+      }
       case "pfeil":
-        ctx.moveTo(-w / 2, -h * 0.18);
-        ctx.lineTo(w * 0.1, -h * 0.18);
-        ctx.lineTo(w * 0.1, -h / 2);
-        ctx.lineTo(w / 2, 0);
-        ctx.lineTo(w * 0.1, h / 2);
-        ctx.lineTo(w * 0.1, h * 0.18);
-        ctx.lineTo(-w / 2, h * 0.18);
-        ctx.closePath();
+        outline(
+          ctx,
+          [[-w / 2, -h * 0.18], [w * 0.1, -h * 0.18], [w * 0.1, -h / 2], [w / 2, 0], [w * 0.1, h / 2], [w * 0.1, h * 0.18], [-w / 2, h * 0.18]],
+          corner,
+          size,
+        );
         break;
       case "linie":
         ctx.moveTo(-w / 2, 0);
         ctx.lineTo(w / 2, 0);
         break;
       default:
-        ctx.roundRect(-w / 2, -h / 2, w, h, Math.min(Number(p.radius), w / 2, h / 2));
+        outline(ctx, [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], corner, size);
     }
 
     if (p.schatten) {

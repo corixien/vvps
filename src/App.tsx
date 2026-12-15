@@ -20,7 +20,7 @@ import { drag } from "./ui/controls";
 import { CurveEditor } from "./ui/CurveEditor";
 import { DesignDialog, ownDesigns } from "./ui/DesignDialog";
 import { ExportDialog } from "./ui/ExportDialog";
-import { Close } from "./ui/Icons";
+import { Close, Keyboard } from "./ui/Icons";
 import { IMPORT_MODES, ImportDialog, type ImportMode } from "./ui/ImportDialog";
 import { MEDIA_EXTENSIONS, MediaPanel } from "./ui/MediaPanel";
 import { Menu, type Item } from "./ui/Menu";
@@ -861,6 +861,9 @@ export function App() {
             )}
           </span>
         )}
+        <button type="button" className="icon" aria-label="Tastenkürzel" data-tip={`Tastenkürzel ansehen und ändern${k("shortcuts") ? ` (${k("shortcuts")})` : ""}`} onClick={() => setDialog("shortcuts")}>
+          <Keyboard size={18} />
+        </button>
         <button type="button" className="primary" disabled={busy || length === 0} onClick={() => setDialog("export")}>
           Exportieren
         </button>

@@ -224,25 +224,41 @@ fn channels(source: &Path) -> u32 {
     run(command).ok().and_then(|out| String::from_utf8_lossy(&out).trim().parse().ok()).unwrap_or(1)
 }
 
-/// Loudest sample of every 2.5 ms as one byte, for drawing the waveform. The first
-/// byte of the file is the number of channels drawn (1 or 2), then come the
-/// peaks of all channels of one 2.5 ms block, block after block.
+/// How the loudness of a sample is stored: its level in decibels from -60 to 0 as 1 to 127,
+/// with the sign of the sample, so quiet passages keep their detail.
+fn encode(sample: i32) -> u8 {
+    let amplitude = f64::from(sample.abs().min(32767)) / 32768.0;
+    if amplitude <= 0.0 {
+        return 0;
+    }
+    let level = ((20.0 * amplitude.log10() + 60.0) / 60.0 * 126.0).round().clamp(0.0, 126.0) as i32 + 1;
+    (if sample < 0 { -level } else { level }) as i8 as u8
+}
+
+/// Lowest and highest sample of every 2 ms, for drawing the waveform. The first byte of the
+/// file is the number of channels drawn (1 or 2), then come, block after block and channel
+/// after channel, two bytes: the lowest and the highest sample of the block (see `encode`).
 pub fn peaks(source: &Path, out: &Path) -> Result<(), String> {
     let count = channels(source).clamp(1, 2) as usize;
     let mut command = tool("ffmpeg");
     command.args(["-v", "error", "-i"]).arg(source);
-    command.args(["-vn", "-ac", &count.to_string(), "-ar", "8000", "-f", "s16le", "pipe:1"]);
+    command.args(["-vn", "-ac", &count.to_string(), "-ar", "16000", "-f", "s16le", "pipe:1"]);
     let raw = run(command)?;
     let mut peaks = vec![count as u8];
-    // 20 samples per channel at 8 kHz are 2.5 ms: fine enough to zoom in to single words and breaths.
-    for block in raw.chunks(20 * count * 2) {
+    // 32 samples per channel at 16 kHz are 2 ms: fine enough to zoom in to single words and breaths.
+    for block in raw.chunks(32 * count * 2) {
         for channel in 0..count {
-            let max = block
-                .chunks_exact(2 * count)
-                .map(|frame| i16::from_le_bytes([frame[channel * 2], frame[channel * 2 + 1]]).unsigned_abs())
-                .max()
-                .unwrap_or(0);
-            peaks.push((max >> 7).min(255) as u8);
+            let (mut low, mut high) = (i32::MAX, i32::MIN);
+            for frame in block.chunks_exact(2 * count) {
+                let v = i32::from(i16::from_le_bytes([frame[channel * 2], frame[channel * 2 + 1]]));
+                low = low.min(v);
+                high = high.max(v);
+            }
+            if low > high {
+                (low, high) = (0, 0);
+            }
+            peaks.push(encode(low));
+            peaks.push(encode(high));
         }
     }
     std::fs::write(out, peaks).map_err(|e| e.to_string())
@@ -396,6 +412,18 @@ pub fn still(path: &str, time: f64, width: u32) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn samples_are_stored_by_their_level_and_sign() {
+        assert_eq!(encode(0), 0);
+        assert_eq!(encode(32767) as i8, 127);
+        assert_eq!(encode(-32768) as i8, -127);
+        // 60 dB below full scale is the smallest level that still shows.
+        assert_eq!(encode(33) as i8, 1);
+        // Half the amplitude is 6 dB down: 12.6 of the 126 steps below the top.
+        let half = encode(16384) as i8;
+        assert!((112..=116).contains(&half), "{half}");
+    }
 
     #[test]
     fn reads_an_upright_phone_video() {

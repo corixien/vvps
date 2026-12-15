@@ -78,3 +78,15 @@ Mit dem Nutzer abgestimmt:
   `.vvps/design-told.txt`). Die zehn Designs liegen in `src/engine/designs.json`.
 - Clipfarben und Namen (`set_label`), Spurregler im Spurkopf, Spurhöhe je Spur (`set_track height`),
   Spurkopfbreite ziehbar, Tonwellen mit Durchschnitt und feinerem Zoom, Bilder je 0,5 s.
+
+## Runde 5 (15.12.2026)
+
+- Handles im Bild umschließen den sichtbaren Inhalt einer Grafik (`engine/bounds.ts` misst ihn aus drei
+  Bildern), Skalieren und Drehen um die Mitte der Box.
+- Formen: Randecken wirken (rund, spitz, abgeschrägt, Größe = Eckengröße); `graphics/v1/form.js` ist die erste
+  Fassung, die ersetzt wird, wenn der Nutzer sie nicht verändert hat.
+- Grafiken bringen Ein- und Ausblendung mit; ein Übergang ersetzt sie (`_ein`/`_aus` = 0 in den params, vom Kern
+  gesetzt), `transition: null` bringt sie zurück.
+- Übergangsblöcke hell mit dunklem Rand, damit sie auch auf blauen Grafikclips auffallen.
+- Tonwelle `.peaks4`: kleinster und größter Wert je 2 ms, in dB (−60 bis 0) mit Vorzeichen kodiert.
+- Spurhöhe wird an der oberen Kante des Spurkopfs gezogen; Tastenkürzel-Knopf in der Kopfzeile.

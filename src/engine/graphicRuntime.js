@@ -130,7 +130,14 @@ self.onmessage = async ({ data }) => {
     }
     const width = data.width / scale;
     const height = data.height / scale;
-    definition.draw(context, data.t, params, { width, height, duration: data.duration, portrait: height > width, design: DesignCore.tokens(data.design) });
+    // A transition on the clip replaces the graphic's own entrance and exit (_ein / _aus = 0):
+    // the graphic is then drawn as if the entrance were over and the exit still far away.
+    const SKIP = 5;
+    const skipIn = Number(params._ein ?? 1) === 0;
+    const skipOut = Number(params._aus ?? 1) === 0;
+    const t = data.t + (skipIn ? SKIP : 0);
+    const duration = data.duration + (skipIn ? SKIP : 0) + (skipOut ? SKIP : 0);
+    definition.draw(context, t, params, { width, height, duration, portrait: height > width, design: DesignCore.tokens(data.design) });
     const bitmap = canvas.transferToImageBitmap();
     post({ type: "frame", id: data.id, bitmap }, [bitmap]);
   } catch (error) {

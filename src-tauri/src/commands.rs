@@ -1149,12 +1149,36 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
                 Some(_) => return Err("side: \"in\" oder \"out\"".into()),
             };
             let (t, i) = editable(project, &clip)?;
+            let (partner, graphics) = {
+                let clips = &project.timeline.tracks[t].clips;
+                // The clip on the other side of the cut, if it touches.
+                let partner = if outgoing {
+                    (i + 1 < clips.len() && clips[i + 1].start == clips[i].end()).then_some(i + 1)
+                } else {
+                    (i > 0 && clips[i - 1].end() == clips[i].start).then(|| i - 1)
+                };
+                let is_graphic = |c: &Clip| project.media(&c.media).is_some_and(|m| m.kind == MediaKind::Graphic);
+                (partner, (is_graphic(&clips[i]), partner.is_some_and(|p| is_graphic(&clips[p]))))
+            };
             let clips = &mut project.timeline.tracks[t].clips;
-            // The clip on the other side of the cut, if it touches.
-            let partner = if outgoing {
-                (i + 1 < clips.len() && clips[i + 1].start == clips[i].end()).then_some(i + 1)
-            } else {
-                (i > 0 && clips[i - 1].end() == clips[i].start).then(|| i - 1)
+            // A graphic brings its own entrance and exit; a transition replaces it, and
+            // taking the transition away brings it back.
+            let own = |clips: &mut Vec<Clip>, i: usize, key: &str, on: bool| {
+                if on {
+                    clips[i].params.remove(key);
+                } else {
+                    clips[i].params.insert(key.into(), Value::from(0));
+                }
+            };
+            let replace_own = |clips: &mut Vec<Clip>, on: bool| {
+                // The owner's side, then the neighbour's side of the same cut.
+                let (mine, theirs) = if outgoing { ("_aus", "_ein") } else { ("_ein", "_aus") };
+                if graphics.0 {
+                    own(clips, i, mine, on);
+                }
+                if let (Some(p), true) = (partner, graphics.1) {
+                    own(clips, p, theirs, on);
+                }
             };
             let Some(id) = transition else {
                 if outgoing {
@@ -1169,6 +1193,7 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
                         clips[p].transition_out = None;
                     }
                 }
+                replace_own(clips, true);
                 return Ok(format!("Übergang an Clip {clip} entfernt"));
             };
             let info = TRANSITIONS
@@ -1198,6 +1223,7 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
                     clips[p].transition_out = Some(made.clone());
                 }
             }
+            replace_own(clips, false);
             Ok(format!("{} an Clip {clip} ({:.2}s)", info.name, secs(made.duration)))
         }
         Command::SetLabel { clips, color, label } => {

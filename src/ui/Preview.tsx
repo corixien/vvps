@@ -1,5 +1,6 @@
 /** The picture with its guides and drag handles, and the transport below it. */
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { boundsKey, isMeasuring, knownBounds, request, type Rect } from "../engine/bounds";
 import { fitSize } from "../engine/compositor";
 import { commandsFor, type Draft } from "../engine/draft";
 import { layersAt, timecode, viewsOf, type View } from "../engine/timeline";
@@ -77,10 +78,18 @@ interface Box {
   w: number;
   h: number;
   angle: number;
+  /** The middle of the whole picture of the clip (what it turns and grows around) and the box's offset from it. */
+  qx: number;
+  qy: number;
+  mx: number;
+  my: number;
 }
 
-/** The visible rectangle of a clip in project pixels, as the compositor places it. */
-function boxOf(project: Project, view: View): Box {
+/**
+ * The visible rectangle of a clip in project pixels, as the compositor places it.
+ * A graphic covers the whole picture, but only `drawn` of it has something in it.
+ */
+function boxOf(project: Project, view: View, drawn: Rect | null = null): Box {
   const { width: W, height: H } = project;
   const { media, look } = view;
   const [sw, sh] = media.kind === "graphic" || !media.width ? [W, H] : [media.width, media.height];
@@ -88,13 +97,23 @@ function boxOf(project: Project, view: View): Box {
   const [dw, dh] = [w * look.scale, h * look.scale];
   const [l, t, r, b] = look.crop;
   const a = (look.rotation * Math.PI) / 180;
-  const [mx, my] = [((l - r) / 2) * dw, ((t - b) / 2) * dh];
+  // The part of the picture that is shown and has something in it, from 0 to 1.
+  const u0 = Math.max(l, drawn ? drawn.x / W : 0);
+  const u1 = Math.min(1 - r, drawn ? (drawn.x + drawn.w) / W : 1);
+  const v0 = Math.max(t, drawn ? drawn.y / H : 0);
+  const v1 = Math.min(1 - b, drawn ? (drawn.y + drawn.h) / H : 1);
+  const [mx, my] = [((u0 + u1) / 2 - 0.5) * dw, ((v0 + v1) / 2 - 0.5) * dh];
+  const [qx, qy] = [W / 2 + look.x * W, H / 2 + look.y * H];
   return {
-    cx: W / 2 + look.x * W + mx * Math.cos(a) - my * Math.sin(a),
-    cy: H / 2 + look.y * H + mx * Math.sin(a) + my * Math.cos(a),
-    w: Math.max(1, dw * (1 - l - r)),
-    h: Math.max(1, dh * (1 - t - b)),
+    cx: qx + mx * Math.cos(a) - my * Math.sin(a),
+    cy: qy + mx * Math.sin(a) + my * Math.cos(a),
+    w: Math.max(1, (u1 - u0) * dw),
+    h: Math.max(1, (v1 - v0) * dh),
     angle: look.rotation,
+    qx,
+    qy,
+    mx,
+    my,
   };
 }
 
@@ -184,7 +203,30 @@ export function Preview(p: Props) {
   const views = layersAt(project, frame).flatMap(viewsOf);
   const active = playing || fullscreen ? undefined : views.find((v) => v.clip.id === p.selected);
   const trackOf = (id: string) => project.tracks.find((t) => t.clips.some((c) => c.id === id));
-  const box = active && !trackOf(active.clip.id)?.locked ? boxOf(project, active) : null;
+
+  // Graphics are drawn over the whole picture; the handles belong around what they really draw.
+  const [, measured] = useState(0);
+  const mounted = useRef(true);
+  const lastDrawn = useRef(new Map<string, Rect | null>());
+  useEffect(() => () => void (mounted.current = false), []);
+  const graphics = views.filter((v) => v.media.kind === "graphic");
+  const measureKeys = graphics.map((v) => boundsKey(v, project)).join("|");
+  useEffect(() => {
+    if (playing || fullscreen) return;
+    for (const v of graphics) request(v, project, () => mounted.current && measured((n) => n + 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [measureKeys, playing, fullscreen]);
+  /** What the graphic covers; the last answer stays until a new one has been measured. */
+  const drawnOf = (v: View): Rect | null => {
+    if (v.media.kind !== "graphic") return null;
+    const key = boundsKey(v, project);
+    const now = knownBounds(key);
+    if (now !== undefined) lastDrawn.current.set(v.clip.id, now);
+    else if (!isMeasuring(key) && !lastDrawn.current.has(v.clip.id)) return null;
+    return lastDrawn.current.get(v.clip.id) ?? null;
+  };
+  const boxFor = (v: View) => boxOf(project, v, drawnOf(v));
+  const box = active && !trackOf(active.clip.id)?.locked ? boxFor(active) : null;
 
   /** Pointer position in project pixels. */
   const point = (e: { clientX: number; clientY: number }) => {
@@ -201,7 +243,7 @@ export function Preview(p: Props) {
     if (e.button !== 0) return;
     e.stopPropagation();
     const start = point(e);
-    const b = boxOf(project, view);
+    const b = boxFor(view);
     const { x, y, scale, rotation } = view.look;
     let change: Record<string, number> | null = null;
     drag(
@@ -211,19 +253,36 @@ export function Preview(p: Props) {
         if (mode === "move") {
           let nx = x + (now.x - start.x) / W;
           let ny = y + (now.y - start.y) / H;
-          const snap = { x: !m.ctrlKey && Math.abs(nx) < 0.012, y: !m.ctrlKey && Math.abs(ny) < 0.012 };
-          if (snap.x) nx = 0;
-          if (snap.y) ny = 0;
+          // The middle of the box snaps to the middle of the picture.
+          const [gx, gy] = [(W / 2 - b.cx) / W, (H / 2 - b.cy) / H];
+          const snap = { x: !m.ctrlKey && Math.abs(nx - x - gx) < 0.012, y: !m.ctrlKey && Math.abs(ny - y - gy) < 0.012 };
+          if (snap.x) nx = x + gx;
+          if (snap.y) ny = y + gy;
           setSnapped(snap);
           change = { x: nx, y: ny };
         } else if (mode === "scale") {
           const factor = Math.hypot(now.x - b.cx, now.y - b.cy) / Math.max(1, Math.hypot(start.x - b.cx, start.y - b.cy));
-          change = { scale: Math.max(0.05, scale * factor) };
+          const k = Math.max(0.05 / scale, factor);
+          // The box grows around its own middle, not around the middle of the picture.
+          const a = (rotation * Math.PI) / 180;
+          const [ox, oy] = [b.mx * (1 - k), b.my * (1 - k)];
+          change = {
+            scale: scale * k,
+            x: x + (ox * Math.cos(a) - oy * Math.sin(a)) / W,
+            y: y + (ox * Math.sin(a) + oy * Math.cos(a)) / H,
+          };
         } else {
           const angle = (q: DOMPoint) => (Math.atan2(q.y - b.cy, q.x - b.cx) * 180) / Math.PI;
           let next = rotation + angle(now) - angle(start);
           if (m.shiftKey) next = Math.round(next / 15) * 15;
-          change = { rotation: Math.round(next * 10) / 10 };
+          next = Math.round(next * 10) / 10;
+          // The box turns around its own middle: the picture's middle moves to make up for it.
+          const a = (next * Math.PI) / 180;
+          change = {
+            rotation: next,
+            x: (b.cx - (b.mx * Math.cos(a) - b.my * Math.sin(a)) - W / 2) / W,
+            y: (b.cy - (b.mx * Math.sin(a) + b.my * Math.cos(a)) - H / 2) / H,
+          };
         }
         p.setDraft({ clip: view.clip.id, props: change });
       },
@@ -240,9 +299,9 @@ export function Preview(p: Props) {
   const pick = (e: React.PointerEvent) => {
     if (e.button !== 0 || playing) return;
     const at = point(e);
-    const hits = views.filter((v) => inside(boxOf(project, v), at.x, at.y)).reverse();
+    const hits = views.filter((v) => inside(boxFor(v), at.x, at.y)).reverse();
     if (active && hits.some((v) => v.clip.id === active.clip.id)) return transform(e, active, "move");
-    const hit = hits.find((v) => v.media.kind !== "graphic") ?? hits[0];
+    const hit = hits[0];
     p.select(hit?.clip.id ?? null);
   };
 

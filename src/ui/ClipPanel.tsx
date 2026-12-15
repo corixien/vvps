@@ -398,13 +398,29 @@ export function ClipPanel(p: ClipPanelProps) {
   const touchesAfter = index >= 0 && index + 1 < track.clips.length && clipEnd(clip) === track.clips[index + 1]!.start;
   const transition = (side: "in" | "out", id: string | null, change: { duration?: number; offset?: number } = {}) =>
     void run({ cmd: "set_transition", clip: clip.id, side, transition: id, ...change });
-  const transitionBlock = (side: "in" | "out", current: Transition | null | undefined, joined: boolean) => (
+  /** A graphic comes with its own entrance and exit; a transition takes their place. */
+  const ownMotion = media?.kind === "graphic";
+  const transitionBlock = (side: "in" | "out", current: Transition | null | undefined, joined: boolean) => {
+    const key = side === "in" ? "_ein" : "_aus";
+    const ownOn = Number(clip.params[key] ?? 1) !== 0;
+    const choose = (id: string) => {
+      if (!ownMotion) return transition(side, id || null);
+      // "eigene": the transition goes and the graphic's own motion is back; "": nothing at all.
+      if (id === "eigene") return transition(side, null);
+      if (id) return transition(side, id);
+      void run({ cmd: "set_transition", clip: clip.id, side, transition: null }, { cmd: "set_clip", clip: clip.id, params: { [key]: 0 } });
+    };
+    return (
     <div className="transition-edit" key={side}>
       <span className="prop-label">{side === "in" ? "Eingang" : "Ausgang"}</span>
       <Select
-        value={current?.id ?? ""}
-        options={[{ value: "", label: "Harter Schnitt" }, ...TRANSITIONS.map((t) => ({ value: t.id, label: t.name, group: t.group === "ruhig" ? "Ruhig" : "Edit" }))]}
-        onChange={(id) => transition(side, id || null)}
+        value={current?.id ?? (ownMotion && ownOn ? "eigene" : "")}
+        options={[
+          ...(ownMotion ? [{ value: "eigene", label: side === "in" ? "Eigene Animation (Standard)" : "Eigenes Ausblenden (Standard)" }] : []),
+          { value: "", label: ownMotion ? "Keine Animation" : "Harter Schnitt" },
+          ...TRANSITIONS.map((t) => ({ value: t.id, label: t.name, group: t.group === "ruhig" ? "Ruhig" : "Edit" })),
+        ]}
+        onChange={choose}
       />
       {current && (
         <>
@@ -421,10 +437,17 @@ export function ClipPanel(p: ClipPanelProps) {
         </>
       )}
       <p className="hint">
-        {joined ? "Gilt für beide Clips am Schnitt. Lage: −100 % ganz davor, 0 mittig, 100 % ganz danach." : current ? "Hier liegt kein Nachbar an: der Clip blendet gegen Schwarz bzw. das Bild darunter." : "Kein Nachbar am Schnitt."}
+        {joined
+          ? "Gilt für beide Clips am Schnitt. Lage: −100 % ganz davor, 0 mittig, 100 % ganz danach."
+          : current
+            ? "Hier liegt kein Nachbar an: der Clip blendet gegen Schwarz bzw. das Bild darunter."
+            : ownMotion && ownOn
+              ? "Die Grafik bringt ihre eigene Animation mit. Ein Übergang ersetzt sie."
+              : "Kein Nachbar am Schnitt."}
       </p>
     </div>
-  );
+    );
+  };
 
   const addable = EFFECTS.filter((e) => (e.group === "ton" ? sound : picture));
   const effectItems = GROUPS.flatMap((group): Item[] => {

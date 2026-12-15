@@ -292,7 +292,7 @@ fn missing(path: &Option<String>) -> bool {
 }
 
 /// Waveforms and strips of older versions are made again.
-const PEAKS_SUFFIX: &str = ".peaks3";
+const PEAKS_SUFFIX: &str = ".peaks4";
 const STRIP_SUFFIX: &str = "-strip3.jpg";
 
 fn outdated(path: &Option<String>, suffix: &str) -> bool {
@@ -454,7 +454,7 @@ pub fn relink(app: &AppHandle, id: &str, path: &str) -> Result<(), String> {
         (store.dir.clone(), item)
     };
     // Old proxies belong to the old file.
-    for suffix in ["-proxy.mp4", "-full.mp4", ".peaks", ".peaks2", ".peaks3", "-strip.jpg", "-strip2.jpg", "-strip3.jpg", ".m4a.mp4"] {
+    for suffix in ["-proxy.mp4", "-full.mp4", ".peaks", ".peaks2", ".peaks3", ".peaks4", "-strip.jpg", "-strip2.jpg", "-strip3.jpg", ".m4a.mp4"] {
         let _ = std::fs::remove_file(dir.join("proxies").join(format!("{id}{suffix}")));
     }
     allow_files(app, &item);

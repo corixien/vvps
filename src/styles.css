@@ -422,7 +422,7 @@ button.prop-label.on { color: var(--accent); font-weight: 600; }
 .head { position: relative; container-type: inline-size; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 0 4px 0 10px; min-width: 0; }
 .head-row { display: flex; align-items: center; gap: 1px; min-width: 0; }
 .head-buttons { display: inline-flex; align-items: center; flex: none; }
-.head-grip { position: absolute; left: 0; right: 0; bottom: -4px; height: 8px; z-index: 3; cursor: ns-resize; }
+.head-grip { position: absolute; left: 0; right: 0; top: -4px; height: 8px; z-index: 3; cursor: ns-resize; }
 .head-grip { background-clip: content-box; padding: 3px 0; }
 .head-grip:hover { background-color: var(--accent); }
 .head-split { position: absolute; top: 0; bottom: 0; width: 6px; z-index: 5; cursor: ew-resize; }
@@ -555,13 +555,13 @@ button.prop-label.on { color: var(--accent); font-weight: 600; }
 .exit-full:hover { opacity: 1; background: #0f1620; }
 
 /* Timeline: transitions, groups, in/out range */
-.tblock { position: absolute; top: 3px; bottom: 3px; z-index: 3; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 8px; background: #5b8fceb8; border: 1.5px solid var(--accent); color: #f3f6f9; font-size: 11px; font-weight: 600; cursor: pointer; }
-.tblock.picked { box-shadow: 0 0 0 2px var(--accent); }
-.tblock .tname { padding: 0 9px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; text-shadow: 0 1px 2px #0f162099; }
+.tblock { position: absolute; top: 3px; bottom: 3px; z-index: 3; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 8px; background: #f3f6f9d9; border: 2px solid #0f1620; box-shadow: 0 0 0 1px #f3f6f999; color: #0f1620; font-size: 11px; font-weight: 700; cursor: pointer; }
+.tblock.picked { background: #ffffff; box-shadow: 0 0 0 2px var(--accent), 0 0 0 3px #0f1620; }
+.tblock .tname { padding: 0 9px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
 .tedge { position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
 .tedge.l { left: 0; }
 .tedge.r { right: 0; }
-.tedge:hover { background: #f3f6f966; }
+.tedge:hover { background: #0f162033; }
 .cut-add { position: absolute; top: 50%; translate: -50% -50%; z-index: 3; width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: var(--surface); border: 1.5px solid var(--blue); color: var(--blue); opacity: 0; transition: opacity 140ms var(--ease); }
 .lane:hover .cut-add, .cut-add:focus-visible { opacity: 1; }
 .group-mark { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; z-index: 2; pointer-events: none; }

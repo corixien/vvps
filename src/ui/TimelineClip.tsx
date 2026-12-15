@@ -26,9 +26,9 @@ function usePeaks(path: string | null | undefined): Uint8Array | null {
   return peaks;
 }
 
-/** Peaks per second in the file, see `media::peaks`. The first byte is the number of channels. */
-const RATE = 400;
-const PEAK_FILE = ".peaks3";
+/** Blocks per second in the file, see `media::peaks`. The first byte is the number of channels. */
+const RATE = 500;
+const PEAK_FILE = ".peaks4";
 /** Pictures in the strip of a video and their size, see `media::strip_count` and `media::strip`. */
 const stripCount = (duration: number) => Math.min(150, Math.max(1, Math.ceil(duration * 2)));
 const TILE_W = 256;
@@ -68,12 +68,24 @@ function usePicture(url: string | null): HTMLImageElement | null {
   return image;
 }
 
-/** Loudness as 0 to 1: 0 dB is the top, -54 dB the bottom, so quiet parts still show. */
-const level = (byte: number) => (byte <= 0 ? 0 : Math.min(1, Math.max(0, (20 * Math.log10(byte / 255) + 54) / 54)));
+/** Stored sample levels (1 to 127, 60 dB range, see `media::encode`) back to 0 to 1 of full scale. */
+const AMPLITUDE = Float32Array.from({ length: 128 }, (_, k) => (k === 0 ? 0 : 10 ** (((k - 1) / 126) * 3 - 3)));
+const stored = (byte: number) => {
+  const signed = (byte << 24) >> 24;
+  return signed < 0 ? -AMPLITUDE[-signed]! : AMPLITUDE[signed]!;
+};
+/** Loudness as -1 to 1 with its sign: 0 dB is the edge, -60 dB the middle line, so quiet parts still show. */
+const level = (amplitude: number) => {
+  const a = Math.abs(amplitude);
+  if (a <= 0.001) return 0;
+  return Math.sign(amplitude) * Math.min(1, (20 * Math.log10(a) + 60) / 60);
+};
 
 /**
- * The waveform: one row for mono, two for stereo. A light shape shows the peaks and a
- * darker one the average, so louder and quieter parts can be told apart at any zoom.
+ * The waveform: one row for mono, two for stereo. The light shape runs from the lowest to the
+ * highest sample of each pixel column, the darker one inside it shows the average loudness,
+ * so louder and quieter parts can be told apart at any zoom. Zoomed in further than the data
+ * goes, the lines are drawn between the blocks instead of in steps.
  */
 function Wave({ clip, peaks, fps, height, visible }: { clip: Clip; peaks: Uint8Array; fps: number; height: number; visible: Visible }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -90,41 +102,68 @@ function Wave({ clip, peaks, fps, height, visible }: { clip: Clip; peaks: Uint8A
     const color = getComputedStyle(el).color;
     const row = height / channels;
     const sample = (x: number) => (clip.offset + sourceSpan(clip, (x / visible.width) * clip.duration, fps)) * RATE;
-    const blocks = (peaks.length - 1) / channels;
-    const top = new Float32Array(span + 1);
+    const blocks = (peaks.length - 1) / (channels * 2);
+    const low = new Float32Array(span + 1);
+    const high = new Float32Array(span + 1);
     const body = new Float32Array(span + 1);
     for (let c = 0; c < channels; c++) {
+      const lowest = (i: number) => stored(peaks[1 + (i * channels + c) * 2] ?? 0);
+      const highest = (i: number) => stored(peaks[2 + (i * channels + c) * 2] ?? 0);
       for (let x = 0; x <= span; x++) {
         const at = visible.from + x;
-        const a = Math.floor(sample(at));
-        const b = Math.max(a + 1, Math.floor(sample(at + 1)));
+        const from = sample(at);
+        const to = sample(at + 1);
         const gain = valueAt(clip.keys.volume, (at / visible.width) * clip.duration, clip.volume);
-        const stride = Math.max(1, Math.ceil((b - a) / 48));
-        let peak = 0;
-        let sum = 0;
-        let n = 0;
-        for (let i = a; i < b && i < blocks; i += stride) {
-          const v = peaks[1 + i * channels + c] ?? 0;
-          peak = Math.max(peak, v);
-          sum += v;
-          n++;
+        let lo = 0;
+        let hi = 0;
+        let mean = 0;
+        if (from >= blocks) {
+          low[x] = high[x] = body[x] = 0;
+          continue;
         }
-        top[x] = level(peak * gain);
-        body[x] = n ? level((sum / n) * gain) : 0;
+        if (to - from < 1) {
+          // Between two blocks: blend them.
+          const i = Math.floor(from);
+          const k = from - i;
+          const j = Math.min(blocks - 1, i + 1);
+          lo = lowest(i) * (1 - k) + lowest(j) * k;
+          hi = highest(i) * (1 - k) + highest(j) * k;
+          mean = (Math.abs(lo) + Math.abs(hi)) / 2;
+        } else {
+          const a = Math.floor(from);
+          const b = Math.min(blocks, Math.max(a + 1, Math.floor(to)));
+          const stride = Math.max(1, Math.ceil((b - a) / 64));
+          let n = 0;
+          lo = Infinity;
+          hi = -Infinity;
+          for (let i = a; i < b; i += stride) {
+            const [l, h] = [lowest(i), highest(i)];
+            lo = Math.min(lo, l);
+            hi = Math.max(hi, h);
+            mean += (Math.abs(l) + Math.abs(h)) / 2;
+            n++;
+          }
+          mean = n ? mean / n : 0;
+        }
+        low[x] = level(lo * gain);
+        high[x] = level(hi * gain);
+        body[x] = level(mean * gain);
       }
       const middle = c * row + row / 2;
-      const shape = (values: Float32Array, alpha: number) => {
+      const reach = row / 2 - 0.5;
+      const shape = (upper: Float32Array, lower: Float32Array, alpha: number) => {
         ctx.beginPath();
-        ctx.moveTo(0, middle);
-        for (let x = 0; x <= span; x++) ctx.lineTo(x, middle - Math.max(0.5, values[x]! * (row / 2 - 0.5)));
-        for (let x = span; x >= 0; x--) ctx.lineTo(x, middle + Math.max(0.5, values[x]! * (row / 2 - 0.5)));
+        ctx.moveTo(0, middle - Math.max(0.5, upper[0]! * reach));
+        for (let x = 1; x <= span; x++) ctx.lineTo(x, middle - Math.max(0.5, upper[x]! * reach));
+        for (let x = span; x >= 0; x--) ctx.lineTo(x, middle - Math.min(-0.5, lower[x]! * reach));
         ctx.closePath();
         ctx.globalAlpha = alpha;
         ctx.fillStyle = color;
         ctx.fill();
       };
-      shape(top, 0.42);
-      shape(body, 0.95);
+      // Positive and negative sides; where a column has only one sign, it still keeps its thin line.
+      shape(high, low, 0.42);
+      shape(body, body.map((v) => -v), 0.95);
     }
     ctx.globalAlpha = 1;
   }, [clip, peaks, fps, height, span, channels, visible.from, visible.width]);
