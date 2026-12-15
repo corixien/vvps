@@ -3,7 +3,7 @@ import type { Clip, Ease, Project } from "../types";
 import { shownCaptions } from "./captions";
 import { applyDraft, commandsFor } from "./draft";
 import { EFFECTS, hasPicture, parseCube, passes, toFx } from "./effects";
-import { ease, frameOfSource, sourceSpan, valueAt } from "./keyframes";
+import { bezier, ease, frameOfSource, sourceSpan, valueAt } from "./keyframes";
 
 const clip: Clip = {
   id: "c1", media: "v1", start: 30, duration: 60, offset: 0, speed: 1, volume: 1, opacity: 1, scale: 1, x: 0, y: 0,
@@ -19,6 +19,14 @@ const project = (clips: Clip[]): Project => ({
 });
 
 describe("keyframes", () => {
+  it("free curves follow their handles like the Rust side", () => {
+    expect(bezier([0, 0, 1, 1], 0.3)).toBeCloseTo(0.3, 3);
+    expect(bezier([0.42, 0, 0.58, 1], 0.25)).toBeLessThan(0.25);
+    expect(bezier([0.3, 1.8, 0.7, 1], 0.5)).toBeGreaterThan(1);
+    const keys = [{ t: 0, v: 0, e: "bezier" as const, b: [0, 1, 1, 1] as [number, number, number, number] }, { t: 10, v: 10, e: "linear" as const }];
+    expect(valueAt(keys, 2, 0)).toBeGreaterThan(2);
+  });
+
   it("eases from 0 to 1 and holds", () => {
     for (const kind of ["linear", "smooth", "in", "out", "back", "elastic", "bounce"] as Ease[]) {
       expect(ease(kind, 0)).toBeCloseTo(0);

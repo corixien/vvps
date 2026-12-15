@@ -27,13 +27,13 @@ pub fn run(app: AppHandle, commands: Vec<Value>) -> Result<Vec<String>, String> 
 }
 
 #[tauri::command]
-pub fn undo(app: AppHandle) -> Result<u32, String> {
-    editor::history(&app, false, 1)
+pub fn undo(app: AppHandle, steps: Option<u32>) -> Result<u32, String> {
+    editor::history(&app, false, steps.unwrap_or(1).clamp(1, 500))
 }
 
 #[tauri::command]
-pub fn redo(app: AppHandle) -> Result<u32, String> {
-    editor::history(&app, true, 1)
+pub fn redo(app: AppHandle, steps: Option<u32>) -> Result<u32, String> {
+    editor::history(&app, true, steps.unwrap_or(1).clamp(1, 500))
 }
 
 #[tauri::command]

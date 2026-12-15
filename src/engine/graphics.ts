@@ -1,12 +1,24 @@
 /** Loads graphics (titles, diagrams …) into workers and asks them for frames. */
 import { invoke } from "@tauri-apps/api/core";
 import type { Media } from "../types";
+import type { Design } from "./design";
+import core from "./designCore.js?raw";
+import { fontData } from "./fonts";
 import runtime from "./graphicRuntime.js?raw";
 
 export interface GraphicInfo {
   name: string;
   description: string;
   params: Record<string, string | number>;
+}
+
+/** Every font family a design draws with. */
+export function fontsOf(design: Design): string[] {
+  const families = new Set([design.fonts.heading, design.fonts.body]);
+  for (const list of Object.values(design.layouts ?? {})) {
+    for (const el of list ?? []) if (typeof el.font === "string" && el.font !== "heading" && el.font !== "body") families.add(el.font);
+  }
+  return [...families];
 }
 
 export interface GraphicFrame {
@@ -16,6 +28,8 @@ export interface GraphicFrame {
   params: Record<string, unknown>;
   width: number;
   height: number;
+  /** The look of the project; without one the standard design is used. */
+  design?: Design | null;
 }
 
 /** A graphic that takes longer than this is stuck and gets stopped. */
@@ -24,6 +38,7 @@ const TIMEOUT = 5000;
 type Reply =
   | { type: "info"; name: string; description: string; params: GraphicInfo["params"] }
   | { type: "frame"; id: number; bitmap: ImageBitmap }
+  | { type: "font-ready"; family: string; error?: string }
   | { type: "error"; id?: number; message: string };
 
 interface Waiting {
@@ -38,6 +53,9 @@ class Graphic {
   private waiting = new Map<number, Waiting>();
   private next = 0;
   private broken: Error | null = null;
+  /** Fonts the worker has, or is getting. */
+  private fonts = new Map<string, Promise<void>>();
+  private fontWaiting = new Map<string, () => void>();
 
   constructor(code: Promise<string>, private label: string) {
     this.info = code.then((source) => this.start(source));
@@ -47,7 +65,7 @@ class Graphic {
 
   private start(source: string): Promise<GraphicInfo> {
     const url = URL.createObjectURL(
-      new Blob([runtime, "\n;{\n", source, "\n}\n"], { type: "text/javascript" }),
+      new Blob([runtime, "\n", core, "\n;{\n", source, "\n}\n"], { type: "text/javascript" }),
     );
     const worker = new Worker(url);
     this.worker = worker;
@@ -68,6 +86,10 @@ class Graphic {
           resolve({ name: data.name, description: data.description, params: data.params });
           return;
         }
+        if (data.type === "font-ready") {
+          this.fontWaiting.get(data.family)?.();
+          return;
+        }
         if (data.type === "error" && data.id === undefined) {
           clearTimeout(timer);
           give(data.message);
@@ -83,8 +105,31 @@ class Graphic {
     });
   }
 
+  /** Sends a font to the worker once and waits until it is usable. */
+  private font(family: string): Promise<void> {
+    let ready = this.fonts.get(family);
+    if (!ready) {
+      const data = fontData(family);
+      // Fonts of the system need nothing.
+      ready = data
+        ? data.then(
+            (buffer) =>
+              new Promise<void>((resolve) => {
+                this.fontWaiting.set(family, resolve);
+                const font = family;
+                this.worker?.postMessage({ type: "font", family: font, data: buffer.slice(0) });
+              }),
+          )
+        : Promise.resolve();
+      this.fonts.set(family, ready);
+    }
+    return ready;
+  }
+
   async render(frame: GraphicFrame): Promise<ImageBitmap> {
     await this.info;
+    if (this.broken) throw this.broken;
+    if (frame.design) await Promise.all(fontsOf(frame.design).map((f) => this.font(f)));
     if (this.broken) throw this.broken;
     const id = ++this.next;
     return new Promise((resolve, reject) => {

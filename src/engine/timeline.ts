@@ -126,8 +126,9 @@ export const viewsOf = (layer: Layer): View[] =>
 
 export function soundsAt(project: Project, frame: number): Sound[] {
   const media = mediaMap(project);
+  const solo = project.tracks.some((t) => t.solo);
   return project.tracks
-    .filter((t) => !t.muted)
+    .filter((t) => !t.muted && (!solo || t.solo))
     .flatMap((track) =>
       track.clips.flatMap((clip) => {
         const found = media.get(clip.media);

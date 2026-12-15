@@ -3,6 +3,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { clipEnd, type Clip, type Media, type Project } from "../types";
 import { drawCaption, shownCaptions, wordAt, type Shown } from "./captions";
 import type { Compositor, DrawLayer, Picture, Source } from "./compositor";
+import type { Design } from "./design";
 import { graphicFor } from "./graphics";
 import { sourceSpan, speedAt } from "./keyframes";
 import { loadLuts } from "./luts";
@@ -40,6 +41,9 @@ export class Player {
   private drawings = new Map<string, Drawing>();
   private audio: AudioContext | null = null;
   private caption: { key: string; canvas: OffscreenCanvas } | null = null;
+  private master: { input: GainNode; left: AnalyserNode; right: AnalyserNode; buffer: Float32Array<ArrayBuffer> } | null = null;
+  private design: Design | undefined;
+  private designKey = "";
   private captions: { of: Project; list: Shown[] } | null = null;
 
   constructor(
@@ -53,12 +57,12 @@ export class Player {
     const { width, height } = this.compositor.canvas;
     const { time: t, duration } = view;
     const params = view.clip.params;
-    const key = JSON.stringify([view.media.revision, t.toFixed(3), duration, params, width, height]);
+    const key = JSON.stringify([view.media.revision, t.toFixed(3), duration, params, width, height, this.designKey]);
     if (drawing.key !== key && !drawing.busy) {
       const target = drawing;
       target.busy = true;
       graphicFor(view.media)
-        .render({ t, duration, params, width, height })
+        .render({ t, duration, params, width, height, design: this.design })
         .then((bitmap) => {
           target.bitmap?.close();
           target.bitmap = bitmap;
@@ -107,6 +111,36 @@ export class Player {
     this.elements.delete(key);
   }
 
+  /** Everything that is heard passes here, so its level can be shown. */
+  private output(audio: AudioContext): AudioNode {
+    if (!this.master) {
+      const input = audio.createGain();
+      const split = audio.createChannelSplitter(2);
+      const left = audio.createAnalyser();
+      const right = audio.createAnalyser();
+      left.fftSize = right.fftSize = 1024;
+      input.connect(audio.destination);
+      input.connect(split);
+      split.connect(left, 0);
+      split.connect(right, 1);
+      this.master = { input, left, right, buffer: new Float32Array(1024) };
+    }
+    return this.master.input;
+  }
+
+  /** The loudest recent sample of the left and right channel, 0 to 1 and beyond. */
+  levels(): [number, number] {
+    const m = this.master;
+    if (!m) return [0, 0];
+    const peak = (node: AnalyserNode) => {
+      node.getFloatTimeDomainData(m.buffer);
+      let top = 0;
+      for (const v of m.buffer) top = Math.max(top, Math.abs(v));
+      return top;
+    };
+    return [peak(m.left), peak(m.right)];
+  }
+
   /** Volume above 100 % and left/right need WebAudio. */
   private level(entry: Element, volume: number, pan: number) {
     const el = entry.media as HTMLMediaElement;
@@ -118,7 +152,7 @@ export class Player {
       }
       entry.gain = this.audio.createGain();
       entry.pan = this.audio.createStereoPanner();
-      this.audio.createMediaElementSource(el).connect(entry.gain).connect(entry.pan).connect(this.audio.destination);
+      this.audio.createMediaElementSource(el).connect(entry.gain).connect(entry.pan).connect(this.output(this.audio));
     }
     el.muted = false;
     el.volume = 1;
@@ -169,6 +203,10 @@ export class Player {
   /** Brings every element to `frame` and draws the picture there. */
   show(project: Project, frame: number, { playing, processed, full, rate }: Show) {
     const fps = project.fps;
+    if (project.design !== this.design) {
+      this.design = project.design;
+      this.designKey = JSON.stringify(project.design ?? null);
+    }
     if (playing) {
       this.audio ??= new AudioContext();
       if (this.audio.state === "suspended") void this.audio.resume();

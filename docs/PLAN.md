@@ -52,3 +52,18 @@ Ton und Untertiteln. Heraus kommt, was angezeigt wird.
 - Startseite (Klick aufs Logo): neu, öffnen, zuletzt benutzt, Textfeld „beschreib dein Video“,
   das ein Projekt anlegt und Claude mit dem Text startet.
 - Claude in der App antwortet knapp.
+
+## Runde 3 (15.12.2026)
+
+Mit dem Nutzer abgestimmt:
+
+- **Übergänge**: Eigenschaft des Schnitts, als Block auf dem Schnitt; Kanten ziehen die Länge,
+  Klick öffnet die Einstellungen, „+“ an Schnitten ohne Übergang. Verschiebt nie Clips.
+- **Video Design**: ein Design je Projekt (`set_design`, rückgängig machbar), zehn mitgelieferte,
+  eigene Designs im Browserspeicher der App. Komplett frei: Farben, Schriften, Formen, Bewegung,
+  Teile im Bild ziehen, hinzufügen, löschen. Zeichnen übernimmt `designCore.js` (Fenster und
+  Worker, dieselbe Datei). Schriften: zehn freie (OFL) aus google/fonts, Lizenz je Ordner.
+- **Kurven-Editor** unter der Vorschau, Bézier-Griffe je Keyframe (`bezier`).
+- Zusätze: Spurhöhe, helles Design, Pegel und Solo, Verlauf und Sicherungen.
+- Noch offen: Clipfarben und Beschriftungen, Spurregler (Fader) direkt im Spurkopf (die
+  Lautstärke steht im Spurmenü), eigene Designs als Dateien in `%USERPROFILE%\.vvps`.

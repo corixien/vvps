@@ -60,7 +60,7 @@ export function StartPage({ current, close }: { current: string; close: () => vo
   };
 
   return (
-    <div className="start">
+    <div className="start-page">
       <div className="start-inner">
         <header>
           <img src="/icon.svg" alt="" />

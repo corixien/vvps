@@ -1,0 +1,636 @@
+// The look of titles, lower thirds and other graphics. A design is a few tokens
+// (colours, fonts, shape, motion) and, for every kind of graphic, a list of
+// elements (shapes and texts) that can be edited freely.
+//
+// Plain script without imports: it runs in the graphics worker (before the code of
+// the graphic, which cannot reach the app) and, as a module with side effects, in
+// the window, where the design editor draws the same pictures.
+(() => {
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const prog = (t, start, length) => clamp((t - start) / Math.max(1e-6, length));
+  const E = {
+    linear: (k) => k,
+    in: (k) => k * k * k,
+    out: (k) => 1 - (1 - k) ** 3,
+    inOut: (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2),
+    expo: (k) => (k >= 1 ? 1 : 1 - 2 ** (-10 * k)),
+    back: (k) => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2,
+  };
+  const MOTION = { weich: E.out, schnell: E.expo, federnd: E.back, linear: E.linear };
+
+  const DEFAULT = {
+    id: "klar",
+    name: "Klar",
+    style: "balken",
+    colors: { bg: "#0f1620", panel: "#17202c", text: "#f3f6f9", muted: "#aac3e1", accent: "#5b8fce", accent2: "#ffd166", onPanel: "#f3f6f9", onAccent: "#0f1620" },
+    fonts: { heading: "Segoe UI Variable Display", body: "Segoe UI Variable Display" },
+    radius: 20,
+    weight: 700,
+    upper: false,
+    motion: { style: "schnell", speed: 1 },
+    layouts: {},
+  };
+
+  /** A design with every token present. */
+  function tokens(design) {
+    const d = design || {};
+    return {
+      ...DEFAULT,
+      ...d,
+      colors: { ...DEFAULT.colors, ...(d.colors || {}) },
+      fonts: { ...DEFAULT.fonts, ...(d.fonts || {}) },
+      motion: { ...DEFAULT.motion, ...(d.motion || {}) },
+      layouts: d.layouts || {},
+    };
+  }
+
+  const colorOf = (tk, c) => (typeof c === "string" && c.startsWith("@") ? (tk.colors[c.slice(1)] ?? "#ff00ff") : c);
+  const familyOf = (tk, el) => (el.font === "body" ? tk.fonts.body : el.font && el.font !== "heading" ? el.font : tk.fonts.heading);
+  const fontOf = (tk, el, size, weight) => `${weight} ${size}px "${familyOf(tk, el)}", "Segoe UI Variable Display", "Segoe UI", sans-serif`;
+
+  // ---------------------------------------------------------------- layouts
+
+  const base = { ax: 0, ay: 0, dx: 0, dy: 0, px: 0, py: 0, w: 0, h: 0, alpha: 1 };
+  let counter = 0;
+  const make = (type, o) => ({ ...base, id: `${type}${++counter}`, type, ...o });
+  const rect = (o) => make("rect", { fill: "@bg", radius: 0, ...o });
+  const text = (o) => make("text", { text: "", font: "heading", size: 60, color: "@text", align: "left", ...o });
+
+  /** Looks of a panel behind the texts, by shape language of the design. */
+  function look(tk) {
+    switch (tk.style) {
+      case "karte": return { fill: "@panel", alpha: 0.96, stroke: "@accent", text: "@onPanel", sub: "@onPanel", subAlpha: 0.7, mark: "dot", shadow: false };
+      case "kasten": return { fill: "@accent", alpha: 1, text: "@onAccent", sub: "@onAccent", subAlpha: 0.78, mark: "none", shadow: false };
+      case "linie": return { fill: null, alpha: 1, text: "@text", sub: "@muted", subAlpha: 1, mark: "underline", shadow: true };
+      case "minimal": return { fill: null, alpha: 1, text: "@text", sub: "@muted", subAlpha: 1, mark: "tick", shadow: true };
+      default: return { fill: "@bg", alpha: 0.92, text: "@text", sub: "@muted", subAlpha: 1, mark: "bar", shadow: false };
+    }
+  }
+
+  const GENERATORS = {
+    bauchbinde(tk) {
+      const L = look(tk);
+      const out = [];
+      const panel = rect({
+        id: "panel", name: "Fläche", ax: 0, ay: 1, dx: 138, dy: -96, py: 1,
+        fitW: { to: ["name", "zusatz"], pad: 76 }, fitH: { to: ["name", "zusatz"], pad: 46 },
+        fill: L.fill, alpha: L.alpha, stroke: L.stroke, strokeW: 3, radius: tk.radius, anim: { kind: "wipe", delay: 0.18, dur: 0.7 },
+        portrait: { dx: 98, dy: -380 },
+      });
+      out.push(panel);
+      out.push(text({ id: "name", name: "Name", parent: "panel", text: "{name}", size: 62, weight: 700, color: L.text, dx: 38, dy: 20, w: 0, fit: true, maxWr: 0.7, shadow: L.shadow, anim: { kind: "left", delay: 0.34, dur: 0.5, dist: 50 } }));
+      out.push(text({ id: "zusatz", name: "Zusatz", parent: "name", text: "{zusatz}", font: "body", size: 38, weight: 450, color: L.sub, alpha: L.subAlpha, ay: 1, dy: 6, shadow: L.shadow, showIf: "zusatz", anim: { kind: "left", delay: 0.44, dur: 0.5, dist: 50 } }));
+      if (L.mark === "bar") out.push(rect({ id: "mark", name: "Balken", parent: "panel", ax: 0, ay: 0.5, dx: -14, px: 0, py: 0.5, w: 14, fitH: { to: ["panel"], pad: 0 }, fill: "@accent", radius: 7, anim: { kind: "growY", delay: 0, dur: 0.3 } }));
+      if (L.mark === "dot") out.push(make("ellipse", { id: "mark", name: "Punkt", parent: "panel", ax: 0, ay: 0, dx: -10, dy: -10, w: 24, h: 24, fill: "@accent", anim: { kind: "pop", delay: 0.3, dur: 0.4 } }));
+      if (L.mark === "underline") out.push(rect({ id: "mark", name: "Linie", parent: "name", ax: 0, ay: 1, dy: 74, w: 160, h: 8, fill: "@accent", radius: tk.radius > 10 ? 4 : 0, anim: { kind: "wipe", delay: 0.3, dur: 0.6 } }));
+      if (L.mark === "tick") out.push(rect({ id: "mark", name: "Strich", parent: "name", ax: 0, ay: 0, dx: -26, w: 8, h: 62, fill: "@accent", radius: 4, anim: { kind: "growY", delay: 0.2, dur: 0.4 } }));
+      return out;
+    },
+
+    titel(tk) {
+      const L = look(tk);
+      const out = [];
+      out.push(rect({ id: "dim", name: "Abdunkeln", wr: 1, hr: 1, fill: "#080c14", alpha: 0.45, anim: { kind: "fade", delay: 0, dur: 0.5 } }));
+      out.push(text({ id: "titel", name: "Titel", text: "{titel}", ax: 0.5, ay: 0.5, px: 0.5, py: 1, dy: -10, wr: 0.84, size: 150, weight: 750, color: "@text", align: "center", shadow: true, reveal: "words", stagger: 0.09, lineH: 1.1, anim: { kind: "none", delay: 0.1, dur: 0.7 } }));
+      if (L.mark !== "none") out.push(rect({ id: "mark", name: "Balken", ax: 0.5, ay: 0.5, px: 0.5, dy: 30, w: 180, h: 14, fill: "@accent", radius: Math.min(7, tk.radius), anim: { kind: "wipe", delay: 0.35, dur: 0.8 } }));
+      out.push(text({ id: "untertitel", name: "Untertitel", text: "{untertitel}", font: "body", ax: 0.5, ay: 0.5, px: 0.5, dy: 70, wr: 0.82, size: 58, weight: 450, color: "@muted", align: "center", fit: true, shadow: true, showIf: "untertitel", anim: { kind: "up", delay: 0.55, dur: 0.5, dist: 24 } }));
+      return out;
+    },
+
+    kapitel(tk) {
+      const out = [];
+      out.push(rect({ id: "lead", name: "Farbfläche", wr: 1, hr: 1, fill: "@accent", anim: { kind: "slideIn", delay: 0, dur: 0.55 }, leaveKind: "slideOut" }));
+      out.push(rect({ id: "panel", name: "Tafel", wr: 1, hr: 1, fill: "@bg", anim: { kind: "slideIn", delay: 0, dur: 0.7 }, leaveKind: "slideOut", leaveDur: 0.45 }));
+      out.push(rect({ id: "badge", name: "Nummernfeld", parent: "panel", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, dy: -120, w: 160, h: 160, fill: "@accent", radius: Math.min(80, tk.radius * 2), anim: { kind: "pop", delay: 0.3, dur: 0.5 } }));
+      out.push(text({ id: "nummer", name: "Nummer", parent: "badge", text: "{nummer}", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, dy: 6, w: 130, size: 100, weight: 800, color: "@onAccent", align: "center", fit: true, anim: { kind: "pop", delay: 0.3, dur: 0.5 } }));
+      out.push(text({ id: "titel", name: "Titel", parent: "panel", text: "{titel}", ax: 0.5, ay: 0.5, px: 0.5, dy: 30, wr: 0.82, size: 96, weight: 750, color: "@text", align: "center", lineH: 1.17, anim: { kind: "up", delay: 0.45, dur: 0.5, dist: 40 } }));
+      return out;
+    },
+
+    stichpunkte(tk) {
+      const L = look(tk);
+      const out = [];
+      out.push(rect({
+        id: "panel", name: "Fläche", ax: 0, ay: 0.5, py: 0.5, dx: 110, w: 980, fitH: { to: ["titel", "punkte"], pad: 120 },
+        fill: L.fill, alpha: L.alpha, stroke: L.stroke, strokeW: 3, radius: Math.min(tk.radius * 1.6, 60),
+        anim: { kind: "left", delay: 0, dur: 0.7, dist: 1100 }, portrait: { dx: 60, wr: 0.89, w: 0 },
+      }));
+      out.push(text({ id: "titel", name: "Überschrift", parent: "panel", text: "{ueberschrift}", ax: 0, ay: 0, dx: 56, dy: 36, wr: 0.45, size: 68, weight: 750, color: L.text, fit: true, shadow: L.shadow, anim: { kind: "none" }, portrait: { wr: 0.75 } }));
+      if (L.mark === "underline" || L.mark === "bar" || L.mark === "dot" || L.mark === "none")
+        out.push(rect({ id: "mark", name: "Linie", parent: "titel", ay: 1, dy: 12, w: 110, h: 10, fill: L.mark === "none" ? "@onAccent" : "@accent", radius: 5, anim: { kind: "wipe", delay: 0.3, dur: 0.5 } }));
+      out.push(make("bullets", { id: "punkte", name: "Punkte", parent: "panel", src: "punkte", ax: 0, ay: 0, dx: 56, dy: 168, w: 860, size: 46, weight: 500, color: L.sub === "@muted" ? "@text" : L.sub, dot: "@accent", dotR: 13, lineH: 60, gap: 30, indent: 52, font: "body", shadow: L.shadow, portrait: { w: 0, wr: 0.7 } }));
+      return out;
+    },
+
+    zahl(tk) {
+      const out = [];
+      out.push(rect({ id: "dim", name: "Abdunkeln", wr: 1, hr: 1, fill: "#080c14", alpha: 0.55, anim: { kind: "fade", delay: 0, dur: 0.4 } }));
+      out.push(text({ id: "zahl", name: "Zahl", text: "{zahl}{einheit}", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, dy: -50, wr: 0.8, size: 360, weight: 800, color: "@accent", align: "center", fit: true, count: true, shadow: true, anim: { kind: "pop", delay: 0.15, dur: 0.6 } }));
+      out.push(text({ id: "text", name: "Beschriftung", text: "{text}", font: "body", ax: 0.5, ay: 0.5, px: 0.5, dy: 130, wr: 0.8, size: 62, weight: 550, color: "@text", align: "center", lineH: 1.29, shadow: true, anim: { kind: "up", delay: 0.7, dur: 0.5, dist: 30 } }));
+      return out;
+    },
+
+    diagramm(tk) {
+      const L = look(tk);
+      const out = [];
+      out.push(rect({
+        id: "panel", name: "Fläche", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, w: 1400, h: 760, fill: L.fill ?? "@bg", alpha: L.fill ? 0.94 : 0.8, stroke: L.stroke, strokeW: 3,
+        radius: Math.min(tk.radius * 1.8, 60), anim: { kind: "up", delay: 0, dur: 0.6, dist: 60 }, portrait: { wr: 0.9, w: 0 },
+      }));
+      const onPanel = tk.style === "kasten" ? "@onAccent" : tk.style === "karte" ? "@onPanel" : "@text";
+      out.push(text({ id: "titel", name: "Titel", parent: "panel", text: "{titel}", ax: 0.5, ay: 0, px: 0.5, dy: 44, wr: 0.8, size: 64, weight: 750, color: onPanel, align: "center", fit: true, anim: { kind: "none" } }));
+      out.push(make("chart", { id: "balken", name: "Balken", parent: "panel", src: "werte", unitSrc: "einheit", ax: 0, ay: 0, dx: 60, dy: 150, wr: 0, w: 1280, h: 560, barColor: "@muted", barAlpha: 0.55, topColor: "@accent", labelColor: onPanel, nameColor: onPanel, nameAlpha: 0.7, radius: Math.min(tk.radius, 28), portrait: { w: 0, wr: 0.78 } }));
+      return out;
+    },
+
+    markierung() {
+      return [
+        make("ring", { id: "ring", name: "Kreis", color: "@accent2", width: 14 }),
+        make("tag", { id: "tag", name: "Beschriftung", src: "text", fill: "@accent2", color: "@onAccent", size: 52, radius: 22 }),
+      ];
+    },
+
+    "wort-fuer-wort"(tk) {
+      return [make("spoken", { id: "worte", name: "Wörter", highlight: "@accent", color: "#ffffff", outline: "#0b1018", radius: Math.min(tk.radius + 4, 40) })];
+    },
+  };
+
+  function generate(kind, design) {
+    const tk = tokens(design);
+    counter = 0;
+    const gen = GENERATORS[kind];
+    return gen ? gen(tk) : [];
+  }
+
+  /** The elements of a kind: the edited ones of the design, or the ones its tokens give. */
+  const layoutFor = (kind, design) => {
+    const tk = tokens(design);
+    return tk.layouts[kind] && tk.layouts[kind].length ? tk.layouts[kind] : generate(kind, design);
+  };
+
+  // ---------------------------------------------------------------- measuring
+
+  const tpl = (s, p) => String(s ?? "").replace(/\{(\w+)\}/g, (_, key) => (p[key] === undefined || p[key] === null ? "" : String(p[key])));
+
+  function wrapLines(ctx, s, width) {
+    const lines = [];
+    for (const paragraph of String(s).split("\n")) {
+      let line = "";
+      for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+        const next = line ? `${line} ${word}` : word;
+        if (line && width > 0 && ctx.measureText(next).width > width) {
+          lines.push(line);
+          line = word;
+        } else line = next;
+      }
+      lines.push(line);
+    }
+    return lines;
+  }
+
+  const number = (value, digits) => Number(value).toFixed(digits).replace(".", ",");
+
+  function listOf(p, key) {
+    return String(p[key] ?? "")
+      .split("|")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  function barsOf(p, key) {
+    return listOf(p, key)
+      .map((entry) => {
+        const [name, value] = entry.split(":");
+        return { name: (name ?? "").trim(), value: Number(String(value).replace(",", ".")) };
+      })
+      .filter((b) => Number.isFinite(b.value))
+      .slice(0, 8);
+  }
+
+  /** What an element with its own measuring knows about itself. */
+  function intrinsic(ctx, el, p, info, tk, t, duration) {
+    const W = info.width;
+    const H = info.height;
+    const maxW = el.maxWr ? el.maxWr * W : 0;
+    const width = el.wr ? el.wr * W : el.w;
+    if (el.type === "text") {
+      let s = tpl(el.text, p);
+      if (el.upper ?? (tk.upper && el.font !== "body")) s = s.toUpperCase();
+      if (!s) return { w: 0, h: 0, lines: [], size: el.size, s };
+      const weight = el.weight ?? tk.weight;
+      let size = el.size;
+      ctx.font = fontOf(tk, el, size, weight);
+      ctx.letterSpacing = `${el.spacing || 0}px`;
+      const limit = width || maxW;
+      let lines;
+      if (el.fit && limit) {
+        const measured = ctx.measureText(s.replace(/\n/g, " ")).width;
+        if (measured > limit) {
+          size = (size * limit) / measured;
+          ctx.font = fontOf(tk, el, size, weight);
+        }
+        lines = s.split("\n");
+      } else {
+        lines = wrapLines(ctx, s, limit);
+      }
+      const longest = Math.max(...lines.map((l) => ctx.measureText(l).width), 0);
+      const w = width || Math.min(longest, maxW || longest);
+      const h = lines.length * size * (el.lineH || 1.18);
+      ctx.letterSpacing = "0px";
+      return { w: width || longest, h, lines, size, s, weight, box: w };
+    }
+    if (el.type === "bullets") {
+      const items = listOf(p, el.src);
+      ctx.font = fontOf(tk, el, el.size, el.weight);
+      const room = (width || W * 0.5) - el.indent;
+      const rows = items.map((item) => wrapLines(ctx, item, room));
+      const h = rows.reduce((sum, r) => sum + r.length * el.lineH + el.gap, 0) - (rows.length ? el.gap : 0);
+      return { w: width || W * 0.5, h, rows, items };
+    }
+    if (el.type === "chart") return { w: width || Math.min(1280, W - 200), h: el.hr ? el.hr * H : el.h || 500 };
+    if (el.type === "line") return { w: width, h: el.h || 8 };
+    return { w: width, h: el.hr ? el.hr * H : el.h };
+  }
+
+  /**
+   * Places every element: sizes first (they may depend on each other), then positions
+   * (relative to the frame or to a parent). Returns `{ el, rect, ... }` by id, in list order.
+   */
+  function layout(ctx, elements, p, info, design, duration = info.duration) {
+    const tk = tokens(design);
+    const W = info.width;
+    const H = info.height;
+    const items = new Map();
+    for (const raw of elements) {
+      const el = info.portrait && raw.portrait ? { ...raw, ...raw.portrait } : raw;
+      const hidden = el.showIf && !String(p[el.showIf] ?? "").trim();
+      items.set(el.id, { el, hidden, size: null, rect: null });
+    }
+    const sizeOf = (item) => {
+      if (item.size) return item.size;
+      const { el } = item;
+      const own = intrinsic(ctx, el, p, info, tk, 0, duration);
+      let { w, h } = own;
+      if (el.fitW) w = Math.max(...el.fitW.to.map((id) => (items.has(id) && !items.get(id).hidden ? (sizeOf(items.get(id)).box ?? sizeOf(items.get(id)).w) : 0)), 0) + el.fitW.pad;
+      if (el.fitH) {
+        const targets = el.fitH.to.filter((id) => items.has(id) && !items.get(id).hidden);
+        h = targets.reduce((sum, id) => sum + sizeOf(items.get(id)).h, 0) + el.fitH.pad;
+        // Several lines of text next to each other would be too tall for a panel; their gap is the padding.
+        if (el.fitH.to.length === 1 && items.get(el.fitH.to[0])?.el.type === "rect") h = sizeOf(items.get(el.fitH.to[0])).h + el.fitH.pad;
+      }
+      item.size = { ...own, w, h, box: own.box ?? w };
+      return item.size;
+    };
+    const place = (item) => {
+      if (item.rect) return item.rect;
+      const { el } = item;
+      const s = sizeOf(item);
+      const parent = el.parent && items.get(el.parent);
+      const frame = parent ? place(parent) : { x: 0, y: 0, w: W, h: H };
+      const w = s.box ?? s.w;
+      const h = s.h;
+      item.rect = { x: frame.x + el.ax * frame.w + (el.dx || 0) - (el.px || 0) * w, y: frame.y + el.ay * frame.h + (el.dy || 0) - (el.py || 0) * h, w, h };
+      return item.rect;
+    };
+    for (const item of items.values()) place(item);
+    return items;
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  const visibility = (el, tk, t, duration) => {
+    const ease = MOTION[tk.motion.style] || E.out;
+    const speed = Math.max(0.2, tk.motion.speed || 1);
+    const a = el.anim || { kind: "fade", delay: 0, dur: 0.5 };
+    const kind = a.kind || "fade";
+    let enter = kind === "none" ? 1 : (kind === "pop" ? E.back : ease)(prog(t, (a.delay || 0) / speed, (a.dur || 0.5) / speed));
+    if (kind === "slideIn") enter = E.expo(prog(t, (a.delay || 0) / speed, (a.dur || 0.6) / speed));
+    const leaveLength = (el.leaveDur || 0.4) / speed;
+    const leave = el.leave === false ? 0 : (kind === "slideIn" ? E.inOut : E.in)(prog(t, duration - leaveLength, leaveLength));
+    return { v: enter * (1 - leave), enter, leave, kind, dist: a.dist ?? 80 };
+  };
+
+  function fillStyle(tk, el) {
+    return colorOf(tk, el.fill);
+  }
+
+  /** Draws one element at the time `t`. */
+  function drawElement(ctx, item, items, t, p, info, tk, duration) {
+    const { el, size } = item;
+    if (item.hidden) return;
+    const r = item.rect;
+    const W = info.width;
+    const H = info.height;
+    const { v, enter, leave, kind, dist } = visibility(el, tk, t, duration);
+    if (v <= 0.001 && kind !== "slideIn") return;
+    ctx.save();
+    let alpha = (el.alpha ?? 1) * (kind === "none" ? 1 - leave : kind === "pop" || kind.startsWith("slide") ? 1 : clamp(v * 1.6));
+    if (kind === "pop") alpha = (el.alpha ?? 1) * clamp(v * 2.2) * (1 - leave);
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    switch (kind) {
+      case "up": ctx.translate(0, (1 - v) * dist); break;
+      case "down": ctx.translate(0, -(1 - v) * dist); break;
+      case "left": ctx.translate(-(1 - v) * dist, 0); break;
+      case "right": ctx.translate((1 - v) * dist, 0); break;
+      case "scale": ctx.translate(cx, cy); ctx.scale(0.7 + 0.3 * v, 0.7 + 0.3 * v); ctx.translate(-cx, -cy); break;
+      case "pop": ctx.translate(cx, cy); ctx.scale(Math.max(0.001, v), Math.max(0.001, v)); ctx.translate(-cx, -cy); break;
+      case "growY": ctx.translate(cx, cy); ctx.scale(1, Math.max(0.001, v)); ctx.translate(-cx, -cy); break;
+      case "growX": ctx.translate(r.x, cy); ctx.scale(Math.max(0.001, v), 1); ctx.translate(-r.x, -cy); break;
+      case "slideIn": ctx.translate(-W + W * enter + W * leave, 0); break;
+      case "wipe": ctx.beginPath(); ctx.rect(r.x - 40, r.y - 40, (r.w + 80) * v + 0.01, r.h + 80); ctx.clip(); break;
+      default: break;
+    }
+    ctx.globalAlpha = clamp(alpha);
+
+    if (el.type === "rect" || el.type === "ellipse") {
+      const color = el.fill ? fillStyle(tk, el) : null;
+      ctx.beginPath();
+      if (el.type === "ellipse") ctx.ellipse(cx, cy, r.w / 2, r.h / 2, 0, 0, Math.PI * 2);
+      else ctx.roundRect(r.x, r.y, Math.max(0, r.w), Math.max(0, r.h), Math.min(el.radius || 0, Math.abs(r.w) / 2, Math.abs(r.h) / 2));
+      if (color) {
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      if (el.stroke) {
+        ctx.lineWidth = el.strokeW || 2;
+        ctx.strokeStyle = colorOf(tk, el.stroke);
+        ctx.stroke();
+      }
+    } else if (el.type === "line") {
+      ctx.beginPath();
+      ctx.moveTo(r.x, cy);
+      ctx.lineTo(r.x + r.w, cy);
+      ctx.strokeStyle = colorOf(tk, el.fill || el.color || "@accent");
+      ctx.lineWidth = el.h || 8;
+      ctx.lineCap = "round";
+      ctx.stroke();
+    } else if (el.type === "text") drawText(ctx, item, tk, t, p, v, duration);
+    else if (el.type === "bullets") drawBullets(ctx, item, tk, t, duration);
+    else if (el.type === "chart") drawChart(ctx, item, tk, t, p, info, duration);
+    else if (el.type === "spoken") drawSpoken(ctx, el, tk, t, p, info, duration);
+    else if (el.type === "ring") drawRing(ctx, el, tk, t, p, info, duration);
+    else if (el.type === "tag") drawTag(ctx, el, tk, t, p, info, duration);
+    ctx.restore();
+  }
+
+  function drawText(ctx, item, tk, t, p, v, duration) {
+    const { el, size: s, rect: r } = item;
+    if (!s || !s.lines.length) return;
+    ctx.font = fontOf(tk, el, s.size, s.weight);
+    ctx.letterSpacing = `${el.spacing || 0}px`;
+    ctx.textBaseline = "top";
+    ctx.textAlign = "left";
+    ctx.fillStyle = colorOf(tk, el.color);
+    if (el.shadow) {
+      ctx.shadowColor = "rgba(0, 0, 0, 0.38)";
+      ctx.shadowBlur = 22;
+    }
+    const step = s.size * (el.lineH || 1.18);
+    let shown = s.lines;
+    let numberText = null;
+    if (el.count) {
+      // Numbers in the text count up to their value.
+      const k = E.expo(prog(t, ((el.anim && el.anim.delay) || 0), 1.6));
+      numberText = tpl(el.text, p).replace(/\d+(?:[.,]\d+)?/g, (m) => {
+        const value = Number(m.replace(",", "."));
+        return number(value * k, Number.isInteger(value) && !m.includes(",") ? 0 : 1);
+      });
+      shown = [numberText];
+    }
+    const box = s.box || r.w;
+    shown.forEach((line, row) => {
+      const y = r.y + row * step;
+      const width = ctx.measureText(line).width;
+      let x = r.x;
+      if (el.align === "center") x = r.x + box / 2 - width / 2;
+      else if (el.align === "right") x = r.x + box - width;
+      if (el.reveal === "words") {
+        let cursor = x;
+        const space = ctx.measureText(" ").width;
+        let index = 0;
+        for (const wd of line.split(" ")) {
+          const wdW = ctx.measureText(wd).width;
+          const k = E.expo(prog(t, ((el.anim && el.anim.delay) || 0) + (row * 3 + index++) * (el.stagger || 0.09), 0.7));
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(cursor - 30, y - 6, wdW + 60, step + 12);
+          ctx.clip();
+          ctx.fillText(wd, cursor, y + (1 - k) * s.size * 1.3);
+          ctx.restore();
+          cursor += wdW + space;
+        }
+      } else {
+        if (el.strokeW) {
+          ctx.lineWidth = el.strokeW;
+          ctx.strokeStyle = colorOf(tk, el.strokeColor || "@bg");
+          ctx.lineJoin = "round";
+          ctx.strokeText(line, x, y);
+        }
+        ctx.fillText(line, x, y);
+      }
+    });
+    ctx.letterSpacing = "0px";
+  }
+
+  function drawBullets(ctx, item, tk, t, duration) {
+    const { el, size: s, rect: r } = item;
+    if (!s.rows.length) return;
+    ctx.font = fontOf(tk, el, el.size, el.weight);
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    if (el.shadow) {
+      ctx.shadowColor = "rgba(0, 0, 0, 0.38)";
+      ctx.shadowBlur = 18;
+    }
+    const gap = Math.min(1.6, (duration * 0.66) / Math.max(1, s.rows.length));
+    const speed = Math.max(0.2, tk.motion.speed || 1);
+    let y = r.y + el.lineH * 0.72;
+    s.rows.forEach((lines, i) => {
+      const k = E.out(prog(t, (0.55 + i * gap) / speed, 0.45 / speed));
+      ctx.save();
+      ctx.globalAlpha *= k;
+      ctx.beginPath();
+      ctx.arc(r.x + 14, y - el.size * 0.3, (el.dotR || 12) * E.back(k), 0, Math.PI * 2);
+      ctx.fillStyle = colorOf(tk, el.dot || "@accent");
+      ctx.fill();
+      ctx.fillStyle = colorOf(tk, el.color);
+      lines.forEach((line, row) => ctx.fillText(line, r.x + el.indent + (1 - k) * 40, y + row * el.lineH));
+      ctx.restore();
+      y += lines.length * el.lineH + el.gap;
+    });
+  }
+
+  function drawChart(ctx, item, tk, t, p, info, duration) {
+    const { el, rect: r } = item;
+    const bars = barsOf(p, el.src);
+    if (!bars.length) return;
+    const unit = el.unitSrc ? String(p[el.unitSrc] ?? "") : "";
+    const most = Math.max(...bars.map((b) => Math.abs(b.value)), 1);
+    const highest = bars.findIndex((b) => Math.abs(b.value) === most);
+    const slot = r.w / bars.length;
+    const bar = Math.min(180, slot * 0.62);
+    const base = r.y + r.h - 70;
+    const room = r.h - 150;
+    const speed = Math.max(0.2, tk.motion.speed || 1);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    bars.forEach((b, i) => {
+      const k = E.out(prog(t, (0.35 + i * 0.14) / speed, 0.9 / speed));
+      const x = r.x + slot * i + (slot - bar) / 2;
+      const tall = (Math.abs(b.value) / most) * room * k;
+      ctx.save();
+      ctx.globalAlpha *= i === highest ? 1 : el.barAlpha ?? 1;
+      ctx.beginPath();
+      ctx.roundRect(x, base - tall, bar, Math.max(0, tall), Math.min(el.radius || 0, bar / 2, Math.max(0, tall) / 2));
+      ctx.fillStyle = colorOf(tk, i === highest ? el.topColor : el.barColor);
+      ctx.fill();
+      ctx.restore();
+      const digits = Number.isInteger(b.value) ? 0 : 1;
+      const label = number(b.value * k, digits) + unit;
+      ctx.save();
+      ctx.globalAlpha *= k;
+      ctx.fillStyle = colorOf(tk, el.labelColor);
+      let size = 46;
+      ctx.font = fontOf(tk, { font: "heading" }, size, 700);
+      const width = ctx.measureText(label).width;
+      if (width > slot - 16) {
+        size = (size * (slot - 16)) / width;
+        ctx.font = fontOf(tk, { font: "heading" }, size, 700);
+      }
+      ctx.fillText(label, x + bar / 2, base - tall - 22);
+      ctx.globalAlpha *= el.nameAlpha ?? 1;
+      ctx.fillStyle = colorOf(tk, el.nameColor);
+      size = 38;
+      ctx.font = fontOf(tk, { font: "body" }, size, 500);
+      const nameWidth = ctx.measureText(b.name).width;
+      if (nameWidth > slot - 16) ctx.font = fontOf(tk, { font: "body" }, (size * (slot - 16)) / nameWidth, 500);
+      ctx.fillText(b.name, x + bar / 2, base + 52);
+      ctx.restore();
+    });
+  }
+
+  function drawSpoken(ctx, el, tk, t, p, info, duration) {
+    const W = info.width;
+    const H = info.height;
+    const words = String(p.text ?? "").split(/\s+/).filter(Boolean);
+    if (!words.length) return;
+    const sizePx = Number(p.groesse) || 112;
+    const weights = words.map((w) => w.length + 3);
+    const total = weights.reduce((a, b) => a + b, 0);
+    let start = 0;
+    let current = 0;
+    for (let i = 0; i < words.length; i++) {
+      const length = (weights[i] / total) * duration;
+      current = i;
+      if (t < start + length) break;
+      start += length;
+    }
+    const group = Math.floor(current / 3) * 3;
+    const shown = words.slice(group, group + 3);
+    ctx.font = fontOf(tk, { font: "heading" }, sizePx, 800);
+    const lines = wrapLines(ctx, shown.join(" "), W * 0.86);
+    const step = sizePx * 1.25;
+    const space = ctx.measureText(" ").width;
+    let index = group;
+    ctx.lineJoin = "round";
+    ctx.textBaseline = "alphabetic";
+    const height = Number.isFinite(Number(p.hoehe)) ? Number(p.hoehe) : 0.68;
+    lines.forEach((line, row) => {
+      let x = W / 2 - ctx.measureText(line).width / 2;
+      const y = H * height + (row - (lines.length - 1) / 2) * step + (el.dy || 0);
+      for (const word of line.split(" ")) {
+        const width = ctx.measureText(word).width;
+        const active = index++ === current;
+        const pop = active ? E.back(prog(t, start, 0.22)) : 1;
+        ctx.save();
+        ctx.translate(x + width / 2, y);
+        ctx.scale(0.86 + 0.14 * pop, 0.86 + 0.14 * pop);
+        if (active) {
+          ctx.beginPath();
+          ctx.roundRect(-width / 2 - 22, -sizePx * 0.88, width + 44, sizePx * 1.16, Math.min(el.radius || 24, 40));
+          ctx.fillStyle = colorOf(tk, el.highlight);
+          ctx.fill();
+        }
+        ctx.textAlign = "center";
+        ctx.lineWidth = sizePx * 0.14;
+        ctx.strokeStyle = colorOf(tk, el.outline);
+        if (!active) ctx.strokeText(word, 0, 0);
+        ctx.fillStyle = colorOf(tk, el.color);
+        ctx.fillText(word, 0, 0);
+        ctx.restore();
+        x += width + space;
+      }
+    });
+  }
+
+  function drawRing(ctx, el, tk, t, p, info) {
+    const W = info.width;
+    const H = info.height;
+    const x = W * (Number(p.x) || 0.5);
+    const y = H * (Number(p.y) || 0.5);
+    const radius = Number(p.radius) || 170;
+    const drawn = E.inOut(prog(t, 0.05, 0.7));
+    ctx.beginPath();
+    const turns = 1.15 * drawn;
+    for (let i = 0; i <= 120 * turns; i++) {
+      const a = -2.3 + (i / 120) * Math.PI * 2;
+      const wobble = 1 + 0.035 * Math.sin(a * 2.7) + (i / 120) * 0.045;
+      const px = x + Math.cos(a) * radius * 1.15 * wobble;
+      const py = y + Math.sin(a) * radius * 0.88 * wobble;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = colorOf(tk, el.color);
+    ctx.lineWidth = el.width || 14;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.shadowColor = "rgba(0, 0, 0, 0.4)";
+    ctx.shadowBlur = 14;
+    ctx.stroke();
+  }
+
+  function drawTag(ctx, el, tk, t, p, info) {
+    const W = info.width;
+    const H = info.height;
+    const label = String(p[el.src] ?? "");
+    if (!label) return;
+    const x = W * (Number(p.x) || 0.5);
+    const y = H * (Number(p.y) || 0.5);
+    const radius = Number(p.radius) || 170;
+    const k = E.back(prog(t, 0.6, 0.45));
+    if (k <= 0) return;
+    ctx.font = fontOf(tk, { font: "heading" }, el.size || 52, 700);
+    const width = ctx.measureText(label).width + 56;
+    const below = y < H * 0.3;
+    const labelY = below ? y + radius + 70 : y - radius - 130;
+    const labelX = clamp(x - width / 2, 40, W - width - 40);
+    ctx.translate(labelX + width / 2, labelY + 40);
+    ctx.scale(k, k);
+    ctx.beginPath();
+    ctx.roundRect(-width / 2, -44, width, 88, Math.min(el.radius || 22, 44));
+    ctx.fillStyle = colorOf(tk, el.fill);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = colorOf(tk, el.color);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, 0, 2);
+  }
+
+  /** Draws the graphic `kind` with the design at time `t` of a clip `duration` long. */
+  function draw(ctx, t, p, info, kind, design) {
+    // A colour chosen for one clip with the old parameter stays what it was.
+    let chosen = design;
+    if (typeof p.akzent === "string" && /^#[0-9a-f]{6}$/i.test(p.akzent) && !["#5b8fce", "#ffd166"].includes(p.akzent.toLowerCase())) {
+      chosen = { ...(design || {}), colors: { ...((design && design.colors) || {}), [kind === "markierung" ? "accent2" : "accent"]: p.akzent } };
+    }
+    design = chosen;
+    const tk = tokens(design);
+    const duration = info.duration;
+    const elements = layoutFor(kind, design);
+    const items = layout(ctx, elements, p, info, design, duration);
+    for (const item of items.values()) drawElement(ctx, item, items, t, p, info, tk, duration);
+  }
+
+  globalThis.DesignCore = { DEFAULT, tokens, generate, layoutFor, layout, draw, drawElement, colorOf, KINDS: Object.keys(GENERATORS) };
+})();

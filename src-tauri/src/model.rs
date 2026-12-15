@@ -138,6 +138,9 @@ pub struct Clip {
     /// Keyframes by property; effect parameters as `fx:<effect id>.<param>`.
     pub keys: BTreeMap<String, Vec<Key>>,
     pub effects: Vec<Effect>,
+    /// Clips with the same group move, trim and get selected together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 impl Default for Clip {
@@ -171,6 +174,7 @@ impl Default for Clip {
             params: serde_json::Map::new(),
             keys: BTreeMap::new(),
             effects: Vec::new(),
+            group: None,
         }
     }
 }
@@ -226,11 +230,18 @@ pub struct Track {
     pub hidden: bool,
     #[serde(default)]
     pub locked: bool,
+    /// While any track is solo, only solo tracks are heard.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub solo: bool,
     /// Volume of the whole track.
     #[serde(default = "one")]
     pub volume: f64,
     /// Sorted by start, never overlapping.
     pub clips: Vec<Clip>,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 impl Track {
@@ -242,6 +253,7 @@ impl Track {
             muted: false,
             hidden: false,
             locked: false,
+            solo: false,
             volume: 1.0,
             clips: Vec::new(),
         }
@@ -318,6 +330,16 @@ pub struct Timeline {
     pub mark_in: Option<u32>,
     #[serde(default)]
     pub mark_out: Option<u32>,
+    /// The look of titles, lower thirds and other graphics; `None` is the standard design.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub design: Option<serde_json::Value>,
+}
+
+impl Timeline {
+    /// Whether the sound of a track is heard: not muted, and solo if any track is.
+    pub fn plays(&self, track: &Track) -> bool {
+        !track.muted && (track.solo || !self.tracks.iter().any(|t| t.solo))
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -351,6 +373,7 @@ impl Project {
                 caption_style: CaptionStyle::default(),
                 mark_in: None,
                 mark_out: None,
+                design: None,
             },
             media: Vec::new(),
             next_id: 1,

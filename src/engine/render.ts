@@ -17,6 +17,7 @@ import {
 import type { ExportPlan, Media, Project } from "../types";
 import { drawCaption, shownCaptions, type Shown } from "./captions";
 import { Compositor, type DrawLayer, type Picture, type Source } from "./compositor";
+import type { Design } from "./design";
 import { graphicFor } from "./graphics";
 import { loadLuts } from "./luts";
 import { layersAt, viewsOf, type Layer, type View } from "./timeline";
@@ -100,9 +101,9 @@ async function draw(
   }
 }
 
-async function drawGraphic(view: View, width: number, height: number): Promise<Picture> {
+async function drawGraphic(view: View, width: number, height: number, design?: Design): Promise<Picture> {
   const { time: t, duration } = view;
-  const image = await graphicFor(view.media).render({ t, duration, params: view.clip.params, width, height });
+  const image = await graphicFor(view.media).render({ t, duration, params: view.clip.params, width, height, design });
   return { image, width, height };
 }
 
@@ -139,7 +140,7 @@ async function drawStill(project: Project, seconds: number, size: number): Promi
   const captions = project.captionStyle.visible ? new Captions(project, canvas.width, canvas.height) : null;
   const picture = async (view: View) => {
     if (view.media.kind === "image") return openImage(view.media);
-    if (view.media.kind === "graphic") return drawGraphic(view, canvas.width, canvas.height);
+    if (view.media.kind === "graphic") return drawGraphic(view, canvas.width, canvas.height, project.design);
     let video = videos.get(view.media.id);
     if (!video) {
       video = await openVideo(view.media, size > 960 ? "full" : "preview");
@@ -193,7 +194,7 @@ export async function renderVideo(
   const images = new Map<string, Picture>();
 
   const picture = async (view: View) => {
-    if (view.media.kind === "graphic") return drawGraphic(view, canvas.width, canvas.height);
+    if (view.media.kind === "graphic") return drawGraphic(view, canvas.width, canvas.height, project.design);
     if (view.media.kind === "image") {
       let image = images.get(view.media.id);
       if (!image) images.set(view.media.id, (image = await openImage(view.media)));
@@ -246,7 +247,7 @@ export async function renderGraphic(project: Project, media: Media, seconds = 2)
   const factor = 960 / Math.max(project.width, project.height);
   const width = Math.round(project.width * factor);
   const height = Math.round(project.height * factor);
-  const bitmap = await graphicFor(media).render({ t: seconds, duration: 4, params: {}, width, height });
+  const bitmap = await graphicFor(media).render({ t: seconds, duration: 4, params: {}, width, height, design: project.design });
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "#4a5568";

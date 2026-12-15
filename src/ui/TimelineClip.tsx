@@ -2,7 +2,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { memo, useEffect, useRef, useState } from "react";
 import { sourceSpan, valueAt } from "../engine/keyframes";
-import { byId } from "../engine/transitions";
 import type { Clip, Media, Track } from "../types";
 
 const peakFiles = new Map<string, Promise<Uint8Array>>();
@@ -27,8 +26,11 @@ function usePeaks(path: string | null | undefined): Uint8Array | null {
   return peaks;
 }
 
-/** Peaks per second in the file, see `media::peaks`. */
+/** Peaks per second in the file, see `media::peaks`. The first byte is the number of channels. */
 const RATE = 50;
+const PEAK_FILE = ".peaks2";
+/** Pictures in the strip of a video, see `media::strip_count`. */
+const stripCount = (duration: number) => Math.min(150, Math.max(1, Math.ceil(duration)));
 
 interface Visible {
   /** Pixels from the clip's left edge that are on screen. */
@@ -37,36 +39,48 @@ interface Visible {
   width: number;
 }
 
+/** The waveform: one row for mono, two for stereo, bars mirrored around the middle of their row. */
 function Wave({ clip, peaks, fps, height, visible }: { clip: Clip; peaks: Uint8Array; fps: number; height: number; visible: Visible }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const span = Math.max(1, Math.ceil(visible.to - visible.from));
+  const channels = Math.max(1, Math.min(2, peaks[0] ?? 1));
   useEffect(() => {
     const ctx = canvas.current!.getContext("2d")!;
     ctx.clearRect(0, 0, span, height);
     ctx.fillStyle = getComputedStyle(canvas.current!).color;
+    const row = height / channels;
     const sample = (x: number) => (clip.offset + sourceSpan(clip, (x / visible.width) * clip.duration, fps)) * RATE;
+    const blocks = (peaks.length - 1) / channels;
     for (let x = 0; x < span; x += 2) {
       const a = Math.floor(sample(visible.from + x));
       const b = Math.max(a + 1, Math.floor(sample(visible.from + x + 2)));
-      let peak = 0;
-      for (let i = a; i < b && i < peaks.length; i++) peak = Math.max(peak, peaks[i] ?? 0);
       const volume = valueAt(clip.keys.volume, ((visible.from + x) / visible.width) * clip.duration, clip.volume);
-      const h = Math.min(height, Math.sqrt(peak / 255) * volume * height);
-      ctx.fillRect(x, height - h, 1.4, h);
+      for (let c = 0; c < channels; c++) {
+        let peak = 0;
+        for (let i = a; i < b && i < blocks; i++) peak = Math.max(peak, peaks[1 + i * channels + c] ?? 0);
+        const h = Math.max(1, Math.min(row, Math.sqrt(peak / 255) * volume * row));
+        ctx.fillRect(x, c * row + (row - h) / 2, 1.4, h);
+      }
     }
-  }, [clip, peaks, fps, height, span, visible.from, visible.width]);
+  }, [clip, peaks, fps, height, span, channels, visible.from, visible.width]);
   return <canvas ref={canvas} className="wave" width={span} height={height} style={{ left: visible.from, width: span, height }} />;
 }
 
+/** The pictures of a video side by side, or one picture over and over for an image. */
 function Thumbs({ clip, media, fps, height, visible }: { clip: Clip; media: Media; fps: number; height: number; visible: Visible }) {
-  const count = Math.min(40, Math.max(1, Math.ceil(media.duration / 2)));
-  const tile = (height * 16) / 9;
+  const tile = Math.max(24, (height * (media.width && media.height ? media.width / media.height : 16 / 9)));
+  if (media.kind === "image") {
+    const url = `url("${convertFileSrc(media.preview ?? media.path)}")`;
+    return <i className="thumb-tile" style={{ left: 0, width: visible.width, backgroundImage: url, backgroundSize: `${tile}px 100%`, backgroundRepeat: "repeat-x" }} />;
+  }
+  const count = stripCount(media.duration);
   const url = `url("${convertFileSrc(media.strip!)}")`;
   const first = Math.floor(visible.from / tile);
   const last = Math.ceil(visible.to / tile);
   return Array.from({ length: Math.max(0, last - first) }, (_, n) => {
     const x = (first + n) * tile;
-    const at = clip.offset + sourceSpan(clip, (x / visible.width) * clip.duration, fps);
+    // The picture in the middle of the tile, not at its left edge.
+    const at = clip.offset + sourceSpan(clip, ((x + tile / 2) / visible.width) * clip.duration, fps);
     const index = Math.min(count - 1, Math.max(0, Math.floor((at / Math.max(0.001, media.duration)) * count)));
     return (
       <i
@@ -90,6 +104,10 @@ export interface ClipViewProps {
   viewLeft: number;
   viewWidth: number;
   classes: string;
+  /** Height of the clip's lane in pixels. */
+  height: number;
+  /** Colour of the group the clip belongs to. */
+  group?: string;
   onDown: (e: React.PointerEvent, mode: "move" | "start" | "end" | "fadeIn" | "fadeOut") => void;
   onMenu: (e: React.MouseEvent) => void;
   onKey: (frame: number) => void;
@@ -98,11 +116,13 @@ export interface ClipViewProps {
 
 export const ClipView = memo(function ClipView(p: ClipViewProps) {
   const { clip, media, track, width, fps } = p;
-  const height = track.kind === "video" ? 48 : 38;
+  const inner = Math.max(20, p.height - 7);
   const from = Math.max(0, p.viewLeft - p.left - 100);
   const to = Math.min(width, p.viewLeft + p.viewWidth - p.left + 100);
   const visible: Visible = { from, to: Math.max(from, to), width };
-  const peaks = usePeaks(media?.hasAudio ? media.peaks : null);
+  const peaks = usePeaks(media?.hasAudio && media.peaks?.endsWith(PEAK_FILE) ? media.peaks : null);
+  const stereo = (peaks?.[0] ?? 1) > 1;
+  const waveHeight = track.kind === "video" ? Math.min(Math.round(inner * 0.5), stereo ? 34 : 20) : inner - 4;
   const keyTimes = [...new Set(Object.values(clip.keys).flatMap((keys) => keys.map((k) => k.t)))];
   const fade = (frames: number) => (frames / clip.duration) * width;
   const effects = clip.effects.filter((e) => e.on).length;
@@ -116,9 +136,9 @@ export const ClipView = memo(function ClipView(p: ClipViewProps) {
       onContextMenu={p.onMenu}
       onDoubleClick={p.onOpen}
     >
-      {track.kind === "video" && media?.strip && <Thumbs clip={clip} media={media} fps={fps} height={height} visible={visible} />}
-      {peaks && <Wave clip={clip} peaks={peaks} fps={fps} height={track.kind === "video" ? 16 : height - 6} visible={visible} />}
-      {clip.transition && <span className="cut" data-tip={byId(clip.transition.id).name} style={{ width: Math.max(10, fade(clip.transition.duration / 2)) }} />}
+      {track.kind === "video" && media && (media.kind === "image" || media.strip) && <Thumbs clip={clip} media={media} fps={fps} height={inner} visible={visible} />}
+      {peaks && <Wave clip={clip} peaks={peaks} fps={fps} height={waveHeight} visible={visible} />}
+      {p.group && <span className="group-mark" style={{ background: p.group }} data-tip="Gruppe" />}
       {(clip.fadeIn > 0 || clip.fadeOut > 0) && (
         <svg className="fades" viewBox={`0 0 ${width} 10`} preserveAspectRatio="none">
           {clip.fadeIn > 0 && <path d={`M0 0H${fade(clip.fadeIn)}L0 10Z`} />}

@@ -63,7 +63,24 @@ function box(ctx, x, y, width, height, radius, color) {
 let canvas = null;
 let context = null;
 
-self.onmessage = ({ data }) => {
+/** The design of the project, drawn the way the design editor shows it. */
+function designed(ctx, t, p, info, kind) {
+  DesignCore.draw(ctx, t, p, info, kind, info.design);
+}
+
+self.onmessage = async ({ data }) => {
+  // Fonts come from the window; the worker cannot fetch them itself.
+  if (data.type === "font") {
+    try {
+      const face = new FontFace(data.family, data.data, { weight: data.weight || "100 900" });
+      await face.load();
+      self.fonts.add(face);
+      post({ type: "font-ready", family: data.family });
+    } catch (error) {
+      post({ type: "font-ready", family: data.family, error: String(error) });
+    }
+    return;
+  }
   try {
     if (!canvas || canvas.width !== data.width || canvas.height !== data.height) {
       canvas = new OffscreenCanvas(data.width, data.height);
@@ -79,7 +96,7 @@ self.onmessage = ({ data }) => {
     }
     const width = data.width / scale;
     const height = data.height / scale;
-    definition.draw(context, data.t, params, { width, height, duration: data.duration, portrait: height > width });
+    definition.draw(context, data.t, params, { width, height, duration: data.duration, portrait: height > width, design: DesignCore.tokens(data.design) });
     const bitmap = canvas.transferToImageBitmap();
     post({ type: "frame", id: data.id, bitmap }, [bitmap]);
   } catch (error) {

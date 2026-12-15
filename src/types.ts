@@ -18,13 +18,17 @@ export interface Media {
   strip: string | null;
 }
 
-export type Ease = "linear" | "smooth" | "in" | "out" | "hold" | "back" | "elastic" | "bounce";
+export type Ease = "linear" | "smooth" | "in" | "out" | "hold" | "back" | "elastic" | "bounce" | "bezier";
+
+/** Handles of a free curve to the next key, like CSS `cubic-bezier(x1, y1, x2, y2)`. */
+export type Handles = [number, number, number, number];
 
 export interface Key {
   /** Frames after the start of the clip. */
   t: number;
   v: number;
   e: Ease;
+  b?: Handles;
 }
 
 export interface Effect {
@@ -65,6 +69,8 @@ export interface Clip {
   params: Record<string, string | number>;
   keys: Record<string, Key[]>;
   effects: Effect[];
+  /** Clips with the same group are selected, moved and trimmed together. */
+  group?: string;
 }
 
 export interface Track {
@@ -74,6 +80,7 @@ export interface Track {
   muted: boolean;
   hidden: boolean;
   locked: boolean;
+  solo?: boolean;
   volume: number;
   clips: Clip[];
 }
@@ -121,6 +128,8 @@ export interface Project {
   markIn: number | null;
   markOut: number | null;
   media: Media[];
+  /** The look of the graphics; absent for the standard design. */
+  design?: import("./engine/design").Design;
 }
 
 export interface EditorState {
@@ -129,6 +138,8 @@ export interface EditorState {
   project: Project;
   canUndo: boolean;
   canRedo: boolean;
+  /** Names of the undo steps (oldest first) and of the redo steps (next first). */
+  history: { undo: string[]; redo: string[] };
   /** Clips with audio effects and the processed sound, `null` while it is made. */
   processed: Record<string, string | null>;
   /** Media whose file is gone. */

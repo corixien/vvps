@@ -13,7 +13,9 @@ deiner Änderungen sofort in Vorschau und Timeline und kann selbst eingreifen.
 - Kontrolliere Übergänge und Bildaufbau mit `view_frames`.
 - „Das hier“ meint den ausgewählten Clip oder die Abspielposition aus `get_project`.
 - Titel, Bauchbinden und Erklärgrafiken: `list_graphics`, dann `add_clip` mit `media: "g:…"` und
-  `params`. Für eigene Grafiken den Skill `grafiken` nutzen.
+  `params`. Ihr Aussehen (Farben, Schriften, Formen) kommt aus dem Video-Design des Projekts
+  (`set_design`, Menü „Video Design“): nicht in jeder Grafik einzeln ändern. Für eigene Grafiken
+  den Skill `grafiken` nutzen.
 - Zoom, Kamerafahrt, Ein- und Ausfliegen: Keyframes (`set_keys`). Look, Greenscreen, Masken, Ton:
   `add_effect` (`list_effects`).
 - Untertitel: `transcribe`, dann `get_transcript`. Sprechpausen: `find_pauses` oder `cut_pauses`.

@@ -6,8 +6,11 @@ während man live zuschaut und jederzeit selbst eingreifen kann.
 ## Titel und Grafiken
 
 Im Menü **Titel** liegen animierte Vorlagen (Titel, Bauchbinde, Untertitel Wort für Wort,
-Stichpunkte, Balkendiagramm, Zahl, Markierung, Kapitel). Texte und Farben ändert man beim
-ausgewählten Clip unter **Inhalt**. Claude kann eigene Grafiken schreiben. Jede ist eine kleine
+Stichpunkte, Balkendiagramm, Zahl, Markierung, Kapitel). Texte ändert man beim ausgewählten Clip
+unter **Inhalt**. Das Aussehen aller Vorlagen zusammen (Farben, Schriften, Formen, Bewegung) steht
+im Menü **Video Design**: zehn fertige Designs, dazu ein Editor, in dem man Teile im Bild
+verschiebt, vergrößert, ergänzt und entfernt und eigene Designs speichert. Die zehn mitgelieferten
+Schriften sind frei lizenziert (`src/assets/fonts/README.md`). Claude kann eigene Grafiken schreiben. Jede ist eine kleine
 JavaScript-Datei in `grafiken/` im Projektordner und läuft abgeschottet, ohne Zugriff auf App
 oder Netz.
 
@@ -27,14 +30,23 @@ Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projek
 ## Was geht
 
 **Schneiden**
-- Beliebig viele Video- und Tonspuren (benennen, verschieben, sperren, stumm, ausblenden)
+- Beliebig viele Video- und Tonspuren (benennen, verschieben, sperren, stumm, solo, ausblenden),
+  Spurhöhe klein, mittel oder groß; Bildleiste und Tonwellen (Mono oder Stereo) in den Clips
+- Werkzeugleiste links der Timeline; Magnet an oder aus (Alt dreht ihn beim Ziehen um)
+- Gruppen: Clips gemeinsam wählen, verschieben und kopieren
+- In- und Out-Punkt in der Timeline ziehen und wieder entfernen; Marker verschieben und ändern
+- Übergänge als Block auf dem Schnitt: Kanten ziehen für die Länge, Klick zum Ändern
+- Klick in die Timeline setzt die Abspielposition
+- Verlauf im Menü Bearbeiten (beliebig weit zurückspringen), automatische Sicherungen in
+  `.vvps/backups`
 - Auswahl mehrerer Clips, Klinge, Kopieren und Einfügen, Trimmen mit oder ohne Nachrücken,
   Schnitt verschieben, Standbild, rückwärts
 - Untere Leiste zum Scrollen; an ihren Enden ziehen ändert den Zoom
 
 **Bild und Animation**
 - Keyframes für Position, Größe, Drehung, Deckkraft, Zuschneiden, Farbe, Lautstärke und Tempo,
-  mit Kurven in der Timeline; Größe und Position auch mit der Maus im Vorschaubild
+  mit Kurven-Editor unter der Vorschau (Bézier-Griffe, Vorgaben); Größe und Position auch mit
+  der Maus im Vorschaubild
 - Fertige Bewegungen (Zoom rein/raus, Schwenk, Punch-in, Hereinfliegen) und Tempo-Rampen
 - Effekte: Weichzeichnen, Schärfen, Vignette, Glühen, Verpixeln, Wackeln, Greenscreen, Masken,
   Farbräder, Kurven, Farb-Looks (`.cube`) und mehr, dazu Mischmodi
@@ -48,6 +60,8 @@ Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projek
 
 **Vorschau und Export**
 - Vorschau in wählbarer Auflösung, Hilfslinien, Social-Media-Ränder, Ausschnitte, Vollbild
+  (mit Beenden-Knopf, ohne Anfasser), Pegelanzeige links und rechts
+- App hell, dunkel oder wie Windows
 - Export mit Vorlagen: MP4 (H.264/H.265), WebM, ProRes, GIF, MP3, WAV; ganzes Video, Bereich oder
   Auswahl; anderes Seitenverhältnis zugeschnitten, mit Balken oder unscharfem Rand; Untertitel im
   Bild oder als `.srt`
@@ -60,7 +74,7 @@ Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projek
 ## Projekte
 
 Ein Projekt ist ein Ordner mit der Datei `<Name>.vvps` (lesbarer Text). Beim Import bleiben
-Dateien am Ursprungsort oder werden in `medien/` kopiert oder verschoben. Doppelklick auf den
+Dateien am Ursprungsort oder werden in `medien/` kopiert oder verschoben. Klick auf den
 Namen oben benennt Projekt, Datei und Ordner um.
 
 ## Noch nicht
@@ -83,7 +97,8 @@ Bewegungsverfolgung.
 | Strg+Z / Strg+Y | Rückgängig / Wiederholen |
 | Strg+Mausrad, Umschalt+Z | Timeline zoomen, alles zeigen |
 
-Alle Tasten stehen in der App unter **Ansicht › Tastenkürzel**.
+Alle Tasten stehen in der App unter **Ansicht › Tastenkürzel**. Dort lässt sich fast jede Aktion
+belegen (auch mehrfach), mit Suche nach Name oder Taste und einer Warnung bei Doppelbelegung.
 
 ## Entwickeln
 

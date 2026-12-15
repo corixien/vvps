@@ -1,10 +1,53 @@
 /** Keyframes and speed ramps. The same maths lives in `src-tauri/src/anim.rs`. */
-import type { Clip, Ease, Key } from "../types";
+import type { Clip, Ease, Handles, Key } from "../types";
 
+/** What a new free curve starts as: a gentle ease in and out. */
+export const BEZIER: Handles = [0.42, 0, 0.58, 1];
+
+/** A cubic Bézier from (0, 0) to (1, 1): the height at horizontal position `raw`. */
+export function bezier(b: Handles, raw: number): number {
+  const k = Math.min(1, Math.max(0, raw));
+  const x1 = Math.min(1, Math.max(0, b[0]));
+  const x2 = Math.min(1, Math.max(0, b[2]));
+  const [y1, y2] = [b[1], b[3]];
+  const cx = 3 * x1;
+  const bx = 3 * (x2 - x1) - cx;
+  const ax = 1 - cx - bx;
+  const cy = 3 * y1;
+  const by = 3 * (y2 - y1) - cy;
+  const ay = 1 - cy - by;
+  const x = (s: number) => ((ax * s + bx) * s + cx) * s;
+  const y = (s: number) => ((ay * s + by) * s + cy) * s;
+  let s = k;
+  for (let i = 0; i < 8; i++) {
+    const error = x(s) - k;
+    if (Math.abs(error) < 1e-7) return y(s);
+    const d = (3 * ax * s + 2 * bx) * s + cx;
+    if (Math.abs(d) < 1e-6) break;
+    s -= error / d;
+  }
+  let low = 0;
+  let high = 1;
+  s = k;
+  for (let i = 0; i < 40; i++) {
+    const error = x(s) - k;
+    if (Math.abs(error) < 1e-7) break;
+    if (error > 0) high = s;
+    else low = s;
+    s = (low + high) / 2;
+  }
+  return y(s);
+}
+
+/** The fraction of the way to the next key after `k` of the time. */
+export function shape(key: Key, k: number): number {
+  return key.e === "bezier" ? bezier(key.b ?? BEZIER, k) : ease(key.e, k);
+}
 export function ease(kind: Ease, raw: number): number {
   const k = Math.min(1, Math.max(0, raw));
   switch (kind) {
     case "linear":
+    case "bezier":
       return k;
     case "hold":
       return k >= 1 ? 1 : 0;
@@ -40,7 +83,7 @@ export function valueAt(keys: Key[] | undefined, t: number, base: number): numbe
   while (keys[i]!.t <= t) i++;
   const a = keys[i - 1]!;
   const b = keys[i]!;
-  return a.v + (b.v - a.v) * ease(a.e, (t - a.t) / (b.t - a.t));
+  return a.v + (b.v - a.v) * shape(a, (t - a.t) / (b.t - a.t));
 }
 
 /** A property of a clip at `t` frames after its start. */

@@ -16,6 +16,25 @@ const TEMPLATES: [(&str, &str); 8] = [
     ("kapitel", include_str!("../graphics/kapitel.js")),
 ];
 
+/// The first versions of the templates, with their own colours and shapes. A file that
+/// still reads like this was never edited and now follows the project's design.
+const FIRST: [(&str, &str); 8] = [
+    ("titel", include_str!("../graphics/v1/titel.js")),
+    ("bauchbinde", include_str!("../graphics/v1/bauchbinde.js")),
+    ("wort-fuer-wort", include_str!("../graphics/v1/wort-fuer-wort.js")),
+    ("stichpunkte", include_str!("../graphics/v1/stichpunkte.js")),
+    ("diagramm", include_str!("../graphics/v1/diagramm.js")),
+    ("zahl", include_str!("../graphics/v1/zahl.js")),
+    ("markierung", include_str!("../graphics/v1/markierung.js")),
+    ("kapitel", include_str!("../graphics/v1/kapitel.js")),
+];
+
+fn untouched(path: &Path, name: &str) -> bool {
+    let clean = |t: &str| t.replace("\r\n", "\n");
+    let first = FIRST.iter().find(|(n, _)| *n == name).map(|(_, code)| clean(code));
+    first.is_some_and(|first| std::fs::read_to_string(path).is_ok_and(|now| clean(&now) == first))
+}
+
 fn folder(dir: &Path) -> PathBuf {
     dir.join("grafiken")
 }
@@ -43,7 +62,7 @@ pub fn install(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(folder(dir)).map_err(|e| e.to_string())?;
     for (name, code) in TEMPLATES {
         let path = file(dir, name)?;
-        if !path.exists() {
+        if !path.exists() || untouched(&path, name) {
             std::fs::write(path, code).map_err(|e| e.to_string())?;
         }
     }
@@ -119,6 +138,10 @@ mod tests {
         std::fs::write(file(&dir, "titel").unwrap(), "// mine").unwrap();
         install(&dir).unwrap();
         assert_eq!(std::fs::read_to_string(file(&dir, "titel").unwrap()).unwrap(), "// mine");
+        // A file of the first version is replaced, since nobody changed it.
+        std::fs::write(file(&dir, "zahl").unwrap(), FIRST.iter().find(|(n, _)| *n == "zahl").unwrap().1).unwrap();
+        install(&dir).unwrap();
+        assert!(std::fs::read_to_string(file(&dir, "zahl").unwrap()).unwrap().contains("designed("));
         let mut project = Project::new("x");
         assert!(scan(&mut project, &dir));
         assert!(!scan(&mut project, &dir));

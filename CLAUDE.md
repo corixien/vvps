@@ -19,6 +19,9 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 - `src/engine/` – welche Clips sichtbar sind (`timeline.ts`), Bild (`compositor.ts`),
   Vorschau (`player.ts`), Export und Standbilder (`render.ts`)
 - `src/ui/` – Oberfläche; alle Popups, Menüs und Regler aus `Popups.tsx`, `Menu.tsx`, `controls.tsx`
+- `src/engine/designCore.js` – Video-Design: zeichnet alle Vorlagen-Grafiken, läuft im Worker und im
+  Fenster (Editor `ui/DesignDialog.tsx`); Schriften in `src/assets/fonts` (OFL, je Ordner Lizenz)
+- `src/shortcuts.ts` – alle Tastenkürzel (Standard und eigene), `ui/ShortcutsDialog.tsx`
 
 ## Befehle
 
@@ -31,13 +34,15 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 
 - Jede Änderung an der Timeline ist ein Befehl im Kern; Oberfläche und MCP rufen dieselben auf.
 - Projektdatei `<Name>.vvps` ist lesbarer Text (Positionen in Bildern, Quellzeiten in Sekunden).
-- Doppelt vorhanden und gleich zu halten: `anim.rs` und `keyframes.ts` (Rechnung), `captions.rs` und
+- Doppelt vorhanden und gleich zu halten: `anim.rs` und `keyframes.ts` (Rechnung, auch Bézier), `captions.rs` und
   `captions.ts` (Platzierung). `src/engine/effects.json` ist der gemeinsame Effekt-Katalog.
 - Keine Browser-Popups oder `title=`: `ask`, `confirm`, `contextMenu` und `data-tip`.
 - Nur ein WebGL-Kontext je Zweck; Standbilder teilen sich einen (sonst stirbt die Vorschau).
 - Vorschau und Export nutzen denselben Compositor. Der Export rendert nur das Bild im Fenster,
   den Ton mischt FFmpeg (`audio.rs`).
 - Übergänge: GLSL im gl-transitions-Format; Namen und Längen in `src/engine/transitions.json`.
+- Video-Design (`project.design`, `set_design`): Vorlagen-Grafiken in `src-tauri/graphics/*.js` rufen
+  nur `designed(…)`; die ersten Fassungen liegen in `graphics/v1` (unveränderte Dateien werden ersetzt).
 - Grafiken: `graphic({ name, params, draw(ctx, t, p, info) })` auf Canvas 2D, kurze Bildseite 1080.
   Kein HTML/HyperFrames: Vorschau und Export müssen dasselbe Bild live zeichnen.
 - Keine Premiere-/After-Effects-Formate (`.prfpset`, `.mogrt`, `.prproj`).

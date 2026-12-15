@@ -85,7 +85,7 @@ fn sounds<'a>(project: &'a Project, dir: &Path) -> Vec<Sound<'a>> {
         (clip.fade_in.max(into), clip.fade_out.max(out))
     };
     let mut list = Vec::new();
-    for track in project.timeline.tracks.iter().filter(|t| !t.muted && t.volume > 0.0) {
+    for track in project.timeline.tracks.iter().filter(|t| project.timeline.plays(t) && t.volume > 0.0) {
         for (i, clip) in track.clips.iter().enumerate() {
             let audible = clip.volume > 0.0 || clip.keys.contains_key("volume");
             let Some(media) = project.media(&clip.media).filter(|m| m.has_audio && audible) else { continue };
@@ -131,7 +131,7 @@ fn volume_expression(clip: &Clip, fps: u32) -> Option<String> {
             let point = |n: u32| {
                 let k = n as f64 / steps as f64;
                 let t = a.t as f64 + (b.t - a.t) as f64 * k;
-                (at(t), a.v + (b.v - a.v) * anim::ease(a.e, k))
+                (at(t), a.v + (b.v - a.v) * a.shape(k))
             };
             let ((t0, v0), (t1, v1)) = (point(i), point(i + 1));
             let value = if a.e == Ease::Hold {
@@ -254,7 +254,7 @@ pub fn graph(project: &Project, dir: &Path, from: f64, to: f64, first: usize) ->
 mod tests {
     use super::*;
     use crate::anim::Key;
-    use crate::model::{Effect, Media, MediaKind, Transition};
+    use crate::model::{Effect, Media, MediaKind, TrackKind, Transition};
 
     fn project() -> Project {
         let mut p = Project::new("x");
@@ -301,8 +301,8 @@ mod tests {
     fn speed_and_volume_curves_become_pieces_and_an_expression() {
         let mut p = project();
         let mut c = clip("a", 0);
-        c.keys.insert("speed".into(), vec![Key { t: 0, v: 1.0, e: Ease::Linear }, Key { t: 30, v: 2.0, e: Ease::Linear }]);
-        c.keys.insert("volume".into(), vec![Key { t: 0, v: 0.0, e: Ease::Linear }, Key { t: 30, v: 1.0, e: Ease::Linear }]);
+        c.keys.insert("speed".into(), vec![Key::new(0, 1.0, Ease::Linear), Key::new(30, 2.0, Ease::Linear)]);
+        c.keys.insert("volume".into(), vec![Key::new(0, 0.0, Ease::Linear), Key::new(30, 1.0, Ease::Linear)]);
         p.timeline.tracks[1].clips = vec![c];
         let (_, graph) = graph(&p, Path::new("."), 0.0, 1.0, 1).unwrap();
         assert!(graph.contains("concat=n=5:v=0:a=1"), "{graph}");
@@ -318,6 +318,19 @@ mod tests {
         p.timeline.tracks[1].clips = vec![c];
         let (inputs, _) = graph(&p, Path::new("proj"), 0.0, 1.0, 1).unwrap();
         assert!(inputs[0].contains("fx-"), "{inputs:?}");
+    }
+
+    #[test]
+    fn solo_silences_the_other_tracks() {
+        let mut project = Project::new("x");
+        project.timeline.tracks.push(Track::new("A1", TrackKind::Audio));
+        project.timeline.tracks.push(Track::new("A2", TrackKind::Audio));
+        assert!(project.timeline.tracks.iter().all(|t| project.timeline.plays(t)));
+        project.timeline.tracks[1].solo = true;
+        assert!(!project.timeline.plays(&project.timeline.tracks[0]));
+        assert!(project.timeline.plays(&project.timeline.tracks[1]));
+        project.timeline.tracks[1].muted = true;
+        assert!(!project.timeline.plays(&project.timeline.tracks[1]));
     }
 
     #[test]

@@ -1,12 +1,12 @@
 /** The picture with its guides and drag handles, and the transport below it. */
-import { useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { fitSize } from "../engine/compositor";
 import { commandsFor, type Draft } from "../engine/draft";
 import { layersAt, timecode, viewsOf, type View } from "../engine/timeline";
 import { run } from "../core";
 import type { Project } from "../types";
 import { drag } from "./controls";
-import { CutBack, CutNext, FrameBack, FrameNext, Full, Grid, Loop, MarkIn, MarkOut, Pause, Play, ToEnd, ToStart } from "./Icons";
+import { Close, CutBack, CutNext, FrameBack, FrameNext, Full, Grid, Loop, MarkIn, MarkOut, Pause, Play, ToEnd, ToStart } from "./Icons";
 import { Dropdown, MenuList, type Item } from "./Menu";
 
 export type Quality = "auto" | 1 | 0.75 | 0.5 | 0.33 | 0.25;
@@ -127,6 +127,42 @@ interface Props {
   setOverlays: (overlays: Record<string, boolean>) => void;
   empty: boolean;
   note: { id: number; text: string } | null;
+  /** Current level of the left and right channel. */
+  levels: () => [number, number];
+}
+
+/** Two thin bars for the sound that is playing right now; they fall back softly. */
+function Meter({ playing, levels }: { playing: boolean; levels: () => [number, number] }) {
+  const bars = useRef<(HTMLElement | null)[]>([]);
+  const peaks = useRef<[number, number]>([0, 0]);
+  const source = useRef(levels);
+  source.current = levels;
+  useEffect(() => {
+    let frame = 0;
+    const draw = () => {
+      const now = playing ? source.current() : [0, 0];
+      for (let i = 0; i < 2; i++) {
+        // Decibels from -48 to 0 fill the bar.
+        const db = 20 * Math.log10(Math.max(1e-5, now[i]!));
+        const fill = Math.min(1, Math.max(0, (db + 48) / 48));
+        peaks.current[i] = Math.max(fill, peaks.current[i]! - 0.02);
+        const el = bars.current[i];
+        if (el) {
+          el.style.setProperty("--level", String(peaks.current[i]));
+          el.dataset.hot = db > -1 ? "1" : "";
+        }
+      }
+      frame = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => cancelAnimationFrame(frame);
+  }, [playing]);
+  return (
+    <div className="meter" data-tip="Lautstärke links und rechts" aria-hidden>
+      <i ref={(el) => void (bars.current[0] = el)} />
+      <i ref={(el) => void (bars.current[1] = el)} />
+    </div>
+  );
 }
 
 export function Preview(p: Props) {
@@ -136,10 +172,17 @@ export function Preview(p: Props) {
   const frameBox = useRef<HTMLDivElement>(null);
   const [snapped, setSnapped] = useState({ x: false, y: false });
   const [typing, setTyping] = useState<string | null>(null);
+  // In full screen the picture is only to be watched: no handles, no guides.
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    const change = () => setFullscreen(document.fullscreenElement === frameBox.current);
+    document.addEventListener("fullscreenchange", change);
+    return () => document.removeEventListener("fullscreenchange", change);
+  }, []);
   const [cw, ch] = previewSize(project, p.quality);
 
   const views = layersAt(project, frame).flatMap(viewsOf);
-  const active = playing ? undefined : views.find((v) => v.clip.id === p.selected);
+  const active = playing || fullscreen ? undefined : views.find((v) => v.clip.id === p.selected);
   const trackOf = (id: string) => project.tracks.find((t) => t.clips.some((c) => c.id === id));
   const box = active && !trackOf(active.clip.id)?.locked ? boxOf(project, active) : null;
 
@@ -241,8 +284,8 @@ export function Preview(p: Props) {
     <section className="preview">
       <div className="frame" ref={frameBox}>
         <canvas ref={p.canvas} width={cw} height={ch} />
-        <svg ref={svg} viewBox={`0 0 ${W} ${H}`} className="overlay" onPointerDown={pick}>
-          <Guides W={W} H={H} on={p.overlays} />
+        <svg ref={svg} viewBox={`0 0 ${W} ${H}`} className="overlay" onPointerDown={fullscreen ? () => p.togglePlay() : pick}>
+          {!fullscreen && <Guides W={W} H={H} on={p.overlays} />}
           {snapped.x && <path className="snap" d={`M${W / 2} 0V${H}`} />}
           {snapped.y && <path className="snap" d={`M0 ${H / 2}H${W}`} />}
           {box && active && (
@@ -258,8 +301,13 @@ export function Preview(p: Props) {
             </g>
           )}
         </svg>
+        {fullscreen && (
+          <button type="button" className="exit-full" data-tip="Vollbild beenden (Esc)" aria-label="Vollbild beenden" onClick={() => void document.exitFullscreen()}>
+            <Close size={14} /> Beenden
+          </button>
+        )}
         {p.empty && <p className="empty">Importiere ein Video und ziehe es auf die Timeline, oder bitte Claude darum.</p>}
-        {p.note && <p className="claude-did" key={p.note.id}>Claude: {p.note.text}</p>}
+        {p.note && !fullscreen && <p className="claude-did" key={p.note.id}>Claude: {p.note.text}</p>}
       </div>
       <div className="transport">
         <div className="side">
@@ -282,6 +330,7 @@ export function Preview(p: Props) {
             />
           )}
           {playing && p.rate !== 1 && <span className="rate">{p.rate}×</span>}
+          <Meter playing={playing} levels={p.levels} />
         </div>
         <div className="buttons">
           {button("Zum Anfang", "Pos1", () => seek(0), <ToStart />)}

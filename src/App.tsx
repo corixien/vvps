@@ -7,24 +7,30 @@ import { call, fail, onError, run } from "./core";
 import { Compositor } from "./engine/compositor";
 import { applyDraft, type Draft } from "./engine/draft";
 import { graphicFor, type GraphicInfo } from "./engine/graphics";
+import { effective, PRESETS, type Design } from "./engine/design";
 import { Player } from "./engine/player";
 import { renderGraphic, renderStill, renderVideo } from "./engine/render";
 import { TRANSITIONS } from "./engine/transitions";
+import { actionsFor, comboOf, useKeymap } from "./shortcuts";
 import { clipEnd, projectLength, type Clip, type EditorState, type ExportPlan, type ExportStatus, type Job, type Media, type Project, type Track } from "./types";
 import { CaptionPanel } from "./ui/CaptionPanel";
 import { ClipPanel } from "./ui/ClipPanel";
 import { drag } from "./ui/controls";
+import { CurveEditor } from "./ui/CurveEditor";
+import { DesignDialog, ownDesigns } from "./ui/DesignDialog";
 import { ExportDialog } from "./ui/ExportDialog";
-import { Blade, Close, Pointer, Trash, Flag } from "./ui/Icons";
+import { Close } from "./ui/Icons";
 import { IMPORT_MODES, ImportDialog, type ImportMode } from "./ui/ImportDialog";
 import { MEDIA_EXTENSIONS, MediaPanel } from "./ui/MediaPanel";
 import { Menu, type Item } from "./ui/Menu";
 import { PausePanel } from "./ui/PausePanel";
-import { ask, confirm, Dialog, Popups } from "./ui/Popups";
+import { ask, confirm, Popups } from "./ui/Popups";
 import { Preview, previewSize, type Quality } from "./ui/Preview";
+import { ShortcutsDialog } from "./ui/ShortcutsDialog";
 import { StartPage } from "./ui/StartPage";
 import { Terminal } from "./ui/Terminal";
-import { Timeline, type Pauses } from "./ui/Timeline";
+import { Timeline, type Pauses, type TrackSize } from "./ui/Timeline";
+import { Toolbar } from "./ui/Toolbar";
 import { MAX_ZOOM, MIN_ZOOM } from "./ui/ZoomBar";
 
 function useStored<T>(key: string, initial: T) {
@@ -42,27 +48,6 @@ function changed(before: Project, after: Project): string[] {
   return after.tracks.flatMap((t) => t.clips.filter((c) => old.get(c.id) !== JSON.stringify([t.id, c])).map((c) => c.id));
 }
 
-const SHORTCUTS: [string, string][] = [
-  ["Leertaste", "Abspielen und anhalten"],
-  ["J · K · L", "Rückwärts · Halt · Vorwärts (mehrfach: schneller)"],
-  ["Pfeil links / rechts", "Ein Bild (mit Umschalt: eine Sekunde)"],
-  ["Pfeil hoch / runter", "Voriger / nächster Schnitt"],
-  ["Pos1 / Ende", "Anfang / Ende"],
-  ["I / O · Umschalt+X", "Bereich setzen · aufheben"],
-  ["V / C", "Auswahl- / Klingenwerkzeug"],
-  ["S", "An der Abspielposition teilen"],
-  ["M", "Anmerkung für Claude"],
-  ["Entf · Umschalt+Entf", "Löschen · mit Lücke schließen"],
-  ["Strg+C / X / V / D", "Kopieren, ausschneiden, einfügen, duplizieren"],
-  ["Strg+A", "Alle Clips auswählen"],
-  ["Strg+Z / Y", "Rückgängig / wiederholen"],
-  ["Strg+Mausrad · + / −", "Timeline zoomen"],
-  ["Umschalt+Z", "Ganze Timeline zeigen"],
-  ["F", "Vorschau im Vollbild"],
-  ["Umschalt+L", "Wiederholen"],
-  ["Strg+I / E", "Importieren / exportieren"],
-];
-
 export function App() {
   const [state, setState] = useState<EditorState | null>(null);
   const [frame, setFrame] = useState(0);
@@ -72,13 +57,18 @@ export function App() {
   const [selected, setSelected] = useState<string[]>([]);
   const [zoom, setZoom] = useStored("zoom", 40);
   const [scroll, setScroll] = useState(0);
-  const [theme, setTheme] = useStored("theme", matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const [theme, setTheme] = useStored<"light" | "dark" | "system">("theme", "system");
   const [showLeft, setShowLeft] = useStored("media", true);
   const [showPanel, setShowPanel] = useStored("clipPanel", true);
   const [showClaude, setShowClaude] = useStored("claude", true);
   const [autoAllow, setAutoAllow] = useStored("autoAllow", false);
   const [claudeWidth, setClaudeWidth] = useStored("claudeWidth", 380);
-  const [timelineHeight, setTimelineHeight] = useStored("timelineHeight", 260);
+  const [timelineHeight, setTimelineHeight] = useStored("timelineHeight", 280);
+  const [leftWidth, setLeftWidth] = useStored("leftWidth", 232);
+  const [panelWidth, setPanelWidth] = useStored("panelWidth", 304);
+  const [curveHeight, setCurveHeight] = useStored("curveHeight", 240);
+  const [snapOn, setSnapOn] = useStored("snap", true);
+  const [trackSize, setTrackSize] = useStored<TrackSize>("trackSize", "m");
   const [quality, setQuality] = useStored<Quality>("previewQuality", "auto");
   const [overlays, setOverlays] = useStored<Record<string, boolean>>("overlays", {});
   const [tab, setTab] = useStored<"media" | "captions" | "pauses">("leftTab", "media");
@@ -87,7 +77,7 @@ export function App() {
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const [exporting, setExporting] = useState<ExportStatus | null>(null);
   const [job, setJob] = useState<Job>({ state: "", what: "", progress: 0, message: "" });
-  const [dialog, setDialog] = useState<"export" | "shortcuts" | null>(null);
+  const [dialog, setDialog] = useState<"export" | "shortcuts" | "design" | null>(null);
   const [start, setStart] = useState(false);
   const [importing, setImporting] = useState<string[] | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -128,8 +118,22 @@ export function App() {
   );
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    const query = matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => (document.documentElement.dataset.theme = theme === "system" ? (query.matches ? "dark" : "light") : theme);
+    apply();
+    query.addEventListener("change", apply);
+    return () => query.removeEventListener("change", apply);
   }, [theme]);
+
+  /** Picking a clip of a group picks the whole group. */
+  const selectIds = useCallback((ids: string[]) => {
+    const clips = current.current?.project.tracks.flatMap((t) => t.clips) ?? [];
+    const groups = new Set(ids.map((id) => clips.find((c) => c.id === id)?.group).filter((g): g is string => !!g));
+    setSelected([...new Set([...ids, ...clips.filter((c) => c.group && groups.has(c.group)).map((c) => c.id)])]);
+  }, []);
+  const keymap = useKeymap();
+  /** The first key of an action, for the menus. */
+  const k = (id: string) => keymap.keys(id)[0];
 
   // Curves and selection belong to what is still there.
   const primaryId = primary?.clip.id;
@@ -460,66 +464,101 @@ export function App() {
     );
   };
 
+  const group = () => selected.length > 1 && void run({ cmd: "group", clips: selected });
+  const ungroup = () => chosen.some((c) => c.clip.group) && void run({ cmd: "ungroup", clips: selected });
+  const toggleCurves = () => setCurves((now) => (now.length || !primary ? [] : Object.keys(primary.clip.keys)));
+  const cycleTrackSize = () => setTrackSize((now) => (now === "s" ? "m" : now === "m" ? "l" : "s"));
+  const toggleOverlay = (id: string) => setOverlays({ ...overlays, [id]: !overlays[id] });
+  const fullscreen = () => {
+    const box = document.querySelector(".preview .frame");
+    if (box) void (document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen());
+  };
+
+  /** Everything the keys, the toolbar and the menus can do, by the ids of `shortcuts.ts`. */
+  const designItem = (d: Design): Item => ({
+    label: d.name,
+    checked: effective(project?.design).id === d.id,
+    run: () => void run({ cmd: "set_design", design: d.id === PRESETS[0]!.id ? null : d }),
+  });
+
+  const handlers: Record<string, () => void> = {
+    play: togglePlay,
+    pause: () => setPlaying(false),
+    reverse: () => shuttle(-1),
+    forward: () => shuttle(1),
+    loop: () => setLoop(!loop),
+    toStart: () => seek(0),
+    toEnd: () => seek(Math.max(0, length - 1)),
+    frameBack: () => seek(frameRef.current - 1),
+    frameNext: () => seek(frameRef.current + 1),
+    secondBack: () => seek(frameRef.current - fps),
+    secondNext: () => seek(frameRef.current + fps),
+    cutPrev: () => jumpCut(-1),
+    cutNext: () => jumpCut(1),
+    fullscreen,
+    undo: () => void call("undo"),
+    redo: () => void call("redo"),
+    cut: () => {
+      copy();
+      remove(false);
+    },
+    copy,
+    paste: () => void paste(frameRef.current / fps),
+    duplicate,
+    selectAll: () => setSelected(allClips.map((c) => c.clip.id)),
+    deselect: () => {
+      setBlade(false);
+      setSelected([]);
+    },
+    split,
+    delete: () => remove(false),
+    rippleDelete: () => remove(true),
+    group,
+    ungroup,
+    detachAudio: () => primary && void run({ cmd: "detach_audio", clip: primary.clip.id }),
+    freezeFrame: () => primary && void call("freeze_frame", { clip: primary.clip.id, at: frameRef.current / fps, seconds: 2 }),
+    reverseClip: () => primary && void call("reverse_clip", { clip: primary.clip.id }),
+    toolSelect: () => setBlade(false),
+    toolBlade: () => setBlade(true),
+    snap: () => setSnapOn(!snapOn),
+    markIn: () => setRange("in"),
+    markOut: () => setRange("out"),
+    clearIn: () => void run({ cmd: "set_range", clear_in: true }),
+    clearOut: () => void run({ cmd: "set_range", clear_out: true }),
+    clearRange: () => void run({ cmd: "set_range", clear: true }),
+    marker: () => void marker(),
+    zoomIn: () => setView(zoom * 1.3, scroll),
+    zoomOut: () => setView(zoom / 1.3, scroll),
+    zoomFit: fit,
+    trackSize: cycleTrackSize,
+    addVideoTrack: () => void run({ cmd: "add_track", kind: "video" }),
+    addAudioTrack: () => void run({ cmd: "add_track", kind: "audio" }),
+    curves: toggleCurves,
+    toggleLeft: () => setShowLeft(!showLeft),
+    togglePanel: () => setShowPanel(!showPanel),
+    toggleClaude: () => setShowClaude(!showClaude),
+    overlayThirds: () => toggleOverlay("thirds"),
+    overlaySafe: () => toggleOverlay("safe"),
+    overlayCenter: () => toggleOverlay("center"),
+    theme: () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"),
+    import: () => void importFiles(),
+    export: () => length > 0 && setDialog("export"),
+    design: () => setDialog("design"),
+    shortcuts: () => setDialog("shortcuts"),
+    startPage: () => setStart(true),
+  };
+
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : document.body;
       if (dialog || start || importing || target.closest(".terminal, input:not([type=range]):not([type=checkbox]), textarea, .floating, .backdrop")) return;
-      const step = e.shiftKey ? fps : 1;
-      const name = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      const actions: Record<string, () => void> = e.ctrlKey
-        ? {
-            z: () => void call(e.shiftKey ? "redo" : "undo"),
-            y: () => void call("redo"),
-            i: () => void importFiles(),
-            e: () => length > 0 && setDialog("export"),
-            c: copy,
-            x: () => {
-              copy();
-              remove(false);
-            },
-            v: () => void paste(frameRef.current / fps),
-            d: duplicate,
-            a: () => setSelected(allClips.map((c) => c.clip.id)),
-          }
-        : {
-            " ": togglePlay,
-            k: () => setPlaying(false),
-            j: () => shuttle(-1),
-            l: () => (e.shiftKey ? setLoop(!loop) : shuttle(1)),
-            s: split,
-            m: () => void marker(),
-            c: () => setBlade(true),
-            v: () => setBlade(false),
-            i: () => setRange("in"),
-            o: () => setRange("out"),
-            x: () => e.shiftKey && void run({ cmd: "set_range", clear: true }),
-            z: () => e.shiftKey && fit(),
-            f: () => {
-              const frameBox = document.querySelector(".preview .frame")!;
-              void (document.fullscreenElement ? document.exitFullscreen() : frameBox.requestFullscreen());
-            },
-            "+": () => setView(zoom * 1.3, scroll),
-            "-": () => setView(zoom / 1.3, scroll),
-            Delete: () => remove(e.shiftKey),
-            Backspace: () => remove(e.shiftKey),
-            Escape: () => {
-              setBlade(false);
-              setSelected([]);
-            },
-            ArrowLeft: () => seek(frameRef.current - step),
-            ArrowRight: () => seek(frameRef.current + step),
-            ArrowUp: () => jumpCut(-1),
-            ArrowDown: () => jumpCut(1),
-            Home: () => seek(0),
-            End: () => seek(Math.max(0, length - 1)),
-          };
-      const action = actions[name];
-      if (action) {
-        e.preventDefault();
-        // A focused button would otherwise be pressed by the space bar.
-        if (target.closest("button")) target.blur();
-        action();
-      }
+      const combo = comboOf(e);
+      const ids = combo ? actionsFor(combo).filter((id) => handlers[id]) : [];
+      if (!ids.length) return;
+      e.preventDefault();
+      // A focused button would otherwise be pressed by the space bar.
+      if (target.closest("button")) target.blur();
+      ids.forEach((id) => handlers[id]!());
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
@@ -549,11 +588,13 @@ export function App() {
       { label: "Anfang bis zur Abspielposition kürzen", disabled: !here, run: () => void run({ cmd: "trim", clip: clip.id, start: frame / fps }) },
       { label: "Ende bis zur Abspielposition kürzen", disabled: !here, run: () => void run({ cmd: "trim", clip: clip.id, end: frame / fps }) },
       "line",
-      { label: "Ausschneiden", keys: "Strg+X", run: () => (copy(), remove(false)) },
-      { label: "Kopieren", keys: "Strg+C", run: copy },
-      { label: "Duplizieren", keys: "Strg+D", run: duplicate },
-      { label: "Löschen", keys: "Entf", danger: true, run: () => remove(false) },
-      { label: "Löschen und Lücke schließen", keys: "Umschalt+Entf", danger: true, run: () => remove(true) },
+      { label: "Ausschneiden", keys: k("cut"), run: () => (copy(), remove(false)) },
+      { label: "Kopieren", keys: k("copy"), run: copy },
+      { label: "Duplizieren", keys: k("duplicate"), run: duplicate },
+      { label: "Gruppieren", keys: k("group"), disabled: selected.length < 2, run: group },
+      { label: "Gruppe auflösen", keys: k("ungroup"), disabled: !clip.group, run: ungroup },
+      { label: "Löschen", keys: k("delete"), danger: true, run: () => remove(false) },
+      { label: "Löschen und Lücke schließen", keys: k("rippleDelete"), danger: true, run: () => remove(true) },
       "line",
       {
         label: "Ton auf eigene Spur legen",
@@ -567,7 +608,7 @@ export function App() {
   };
 
   const laneItems = (track: Track, at: number): Item[] => [
-    { label: "Einfügen", keys: "Strg+V", disabled: !clipboard.current.length, run: () => void paste(at / fps) },
+    { label: "Einfügen", keys: k("paste"), disabled: !clipboard.current.length, run: () => void paste(at / fps) },
     { label: "Lücke hier schließen", disabled: !track.clips.some((c) => c.start > at), run: () => void run({ cmd: "close_gap", track: track.id, at: at / fps }) },
     { label: "Anmerkung hier setzen …", run: () => void marker(at / fps) },
     "line",
@@ -616,6 +657,7 @@ export function App() {
     ? [Math.min(...chosen.map((c) => c.clip.start)) / fps, Math.max(...chosen.map((c) => clipEnd(c.clip))) / fps]
     : null;
   const panel = showPanel && primary;
+  const showCurves = !!primary && curves.length > 0;
 
   return (
     <div className={showClaude ? "app with-claude" : "app"} style={{ "--claude": `${claudeWidth}px` } as React.CSSProperties}>
@@ -631,9 +673,10 @@ export function App() {
               { label: "Projekt öffnen …", run: () => void openProject() },
               { label: "Projekt umbenennen", run: () => setRenaming(project.name) },
               { label: "Projektordner zeigen", run: () => void call("reveal", { path: state.dir }) },
+              { label: "Sicherungen zeigen", run: () => void call("reveal", { path: `${state.dir}/.vvps/backups` }) },
               "line",
-              { label: "Medien importieren …", keys: "Strg+I", run: () => void importFiles() },
-              { label: "Exportieren …", keys: "Strg+E", disabled: busy || length === 0, run: () => setDialog("export") },
+              { label: "Medien importieren …", keys: k("import"), run: () => void importFiles() },
+              { label: "Exportieren …", keys: k("export"), disabled: busy || length === 0, run: () => setDialog("export") },
               "line",
               { heading: "Beim Importieren" },
               { label: "Jedes Mal fragen", checked: !importMode, run: () => rememberMode(null) },
@@ -652,20 +695,36 @@ export function App() {
           <Menu
             label="Bearbeiten"
             items={[
-              { label: "Rückgängig", keys: "Strg+Z", disabled: !state.canUndo, run: () => void call("undo") },
-              { label: "Wiederholen", keys: "Strg+Y", disabled: !state.canRedo, run: () => void call("redo") },
+              { label: "Rückgängig", keys: k("undo"), disabled: !state.canUndo, run: () => void call("undo") },
+              { label: "Wiederholen", keys: k("redo"), disabled: !state.canRedo, run: () => void call("redo") },
               "line",
-              { label: "Ausschneiden", keys: "Strg+X", disabled: !chosen.length, run: () => (copy(), remove(false)) },
-              { label: "Kopieren", keys: "Strg+C", disabled: !chosen.length, run: copy },
-              { label: "Einfügen", keys: "Strg+V", disabled: !clipboard.current.length, run: () => void paste(seconds) },
-              { label: "Duplizieren", keys: "Strg+D", disabled: !chosen.length, run: duplicate },
+              { label: "Ausschneiden", keys: k("cut"), disabled: !chosen.length, run: () => (copy(), remove(false)) },
+              { label: "Kopieren", keys: k("copy"), disabled: !chosen.length, run: copy },
+              { label: "Einfügen", keys: k("paste"), disabled: !clipboard.current.length, run: () => void paste(seconds) },
+              { label: "Duplizieren", keys: k("duplicate"), disabled: !chosen.length, run: duplicate },
               "line",
-              { label: "An der Abspielposition teilen", keys: "S", disabled: length === 0, run: split },
-              { label: "Löschen", keys: "Entf", disabled: !chosen.length, run: () => remove(false) },
-              { label: "Löschen und Lücke schließen", keys: "Umschalt+Entf", disabled: !chosen.length, run: () => remove(true) },
+              { label: "An der Abspielposition teilen", keys: k("split"), disabled: length === 0, run: split },
+              { label: "Gruppieren", keys: k("group"), disabled: selected.length < 2, run: group },
+              { label: "Gruppe auflösen", keys: k("ungroup"), disabled: !chosen.some((c) => c.clip.group), run: ungroup },
+              { label: "Löschen", keys: k("delete"), disabled: !chosen.length, run: () => remove(false) },
+              { label: "Löschen und Lücke schließen", keys: k("rippleDelete"), disabled: !chosen.length, run: () => remove(true) },
               "line",
-              { label: "Anmerkung setzen …", keys: "M", run: () => void marker() },
-              { label: "Bereich aufheben", keys: "Umschalt+X", disabled: project.markIn === null && project.markOut === null, run: () => void run({ cmd: "set_range", clear: true }) },
+              { label: "Anmerkung setzen …", keys: k("marker"), run: () => void marker() },
+              { label: "Bereich aufheben", keys: k("clearRange"), disabled: project.markIn === null && project.markOut === null, run: () => void run({ cmd: "set_range", clear: true }) },
+              ...(state.history.undo.length
+                ? [
+                    "line" as const,
+                    { heading: "Verlauf: zurück vor diesen Schritt" },
+                    ...[...state.history.undo].reverse().slice(0, 12).map((label, i) => ({ label, run: () => void call("undo", { steps: i + 1 }) })),
+                  ]
+                : []),
+              ...(state.history.redo.length
+                ? [
+                    "line" as const,
+                    { heading: "Wieder vor" },
+                    ...state.history.redo.slice(0, 6).map((label, i) => ({ label, run: () => void call("redo", { steps: i + 1 }) })),
+                  ]
+                : []),
               "line",
               { label: "Videospur hinzufügen", run: () => void run({ cmd: "add_track", kind: "video" }) },
               { label: "Tonspur hinzufügen", run: () => void run({ cmd: "add_track", kind: "audio" }) },
@@ -683,7 +742,7 @@ export function App() {
           <Menu
             label="Übergänge"
             items={[
-              { heading: primary ? "In den ausgewählten Clip" : "Erst einen Clip auswählen" },
+              { heading: primary ? "Auf den Schnitt vor dem ausgewählten Clip" : "Erst einen Clip auswählen" },
               ...(["ruhig", "edit"] as const).flatMap((group): Item[] => [
                 { heading: group === "ruhig" ? "Ruhig" : "Edit" },
                 ...TRANSITIONS.filter((t) => t.group === group).map((t) => ({
@@ -698,15 +757,33 @@ export function App() {
             ]}
           />
           <Menu
+            label="Video Design"
+            items={[
+              { heading: "Für alle Grafiken und Titel" },
+              ...PRESETS.map((d) => designItem(d)),
+              ...(ownDesigns().length ? [{ heading: "Eigene" } as Item, ...ownDesigns().map((d) => designItem(d))] : []),
+              "line",
+              { label: "Design bearbeiten …", keys: k("design"), run: () => setDialog("design") },
+            ]}
+          />
+          <Menu
             label="Ansicht"
             items={[
-              { label: "Dunkles Design", checked: theme === "dark", run: () => setTheme(theme === "dark" ? "light" : "dark") },
+              { heading: "Aussehen der App" },
+              { label: "Hell", checked: theme === "light", run: () => setTheme("light") },
+              { label: "Dunkel", checked: theme === "dark", run: () => setTheme("dark") },
+              { label: "Wie Windows", checked: theme === "system", run: () => setTheme("system") },
+              "line",
               { label: "Medien, Untertitel, Pausen", checked: showLeft, run: () => setShowLeft(!showLeft) },
               { label: "Clip-Eigenschaften", checked: showPanel, run: () => setShowPanel(!showPanel) },
               { label: "Claude", checked: showClaude, run: () => setShowClaude(!showClaude) },
               "line",
-              { label: "Ganze Timeline zeigen", keys: "Umschalt+Z", run: fit },
-              { label: "Tastenkürzel …", run: () => setDialog("shortcuts") },
+              { label: "Ganze Timeline zeigen", keys: k("zoomFit"), run: fit },
+              { label: "Magnet (Einrasten)", keys: k("snap"), checked: snapOn, run: () => setSnapOn(!snapOn) },
+              { heading: "Spurhöhe" },
+              ...([["s", "Klein"], ["m", "Mittel"], ["l", "Groß"]] as const).map(([size, label]) => ({ label, checked: trackSize === size, run: () => setTrackSize(size) })),
+              "line",
+              { label: "Tastenkürzel …", keys: k("shortcuts"), run: () => setDialog("shortcuts") },
               "line",
               { label: "Claude schneidet ohne Nachfrage (startet neu)", checked: autoAllow, run: () => setAutoAllow(!autoAllow) },
             ]}
@@ -714,7 +791,7 @@ export function App() {
         </nav>
         <div className="project-name">
           {renaming === null ? (
-            <button type="button" className="bare" data-tip={`Doppelklick: umbenennen\n${state.dir}`} onDoubleClick={() => setRenaming(project.name)}>
+            <button type="button" className="bare" data-tip={`Klicken: umbenennen\n${state.dir}`} onClick={() => setRenaming(project.name)}>
               {project.name}
             </button>
           ) : (
@@ -749,8 +826,11 @@ export function App() {
         </button>
       </header>
 
-      <div className="work" style={{ gridTemplateRows: `minmax(0, 1fr) auto ${timelineHeight}px` }}>
-        <div className={`upper${showLeft ? " with-left" : ""}${panel ? " with-panel" : ""}`}>
+      <div className="work" style={{ gridTemplateRows: `minmax(0, 1fr) ${timelineHeight}px` }}>
+        <div
+          className="upper"
+          style={{ gridTemplateColumns: [showLeft && `${leftWidth}px`, "minmax(0, 1fr)", panel && `${panelWidth}px`].filter(Boolean).join(" ") }}
+        >
           {showLeft && (
             <aside className="left">
               <div className="tabs" role="tablist">
@@ -780,29 +860,43 @@ export function App() {
               {tab === "pauses" && <PausePanel project={project} pauses={pauses} setPauses={setPauses} togglePause={togglePause} seek={seek} />}
             </aside>
           )}
-          <Preview
-            project={shown}
-            canvas={canvas}
-            frame={frame}
-            length={length}
-            playing={playing}
-            rate={rate}
-            selected={primaryId ?? null}
-            select={(id) => setSelected(id ? [id] : [])}
-            setDraft={setDraft}
-            seek={seek}
-            togglePlay={togglePlay}
-            jumpCut={jumpCut}
-            setRange={setRange}
-            loop={loop}
-            setLoop={setLoop}
-            quality={quality}
-            setQuality={setQuality}
-            overlays={overlays}
-            setOverlays={setOverlays}
-            empty={length === 0}
-            note={note}
-          />
+          <div className="center">
+            <Preview
+              project={shown}
+              canvas={canvas}
+              frame={frame}
+              length={length}
+              playing={playing}
+              rate={rate}
+              selected={primaryId ?? null}
+              select={(id) => selectIds(id ? [id] : [])}
+              setDraft={setDraft}
+              seek={seek}
+              togglePlay={togglePlay}
+              jumpCut={jumpCut}
+              setRange={setRange}
+              loop={loop}
+              setLoop={setLoop}
+              quality={quality}
+              setQuality={setQuality}
+              overlays={overlays}
+              setOverlays={setOverlays}
+              empty={length === 0}
+              note={note}
+              levels={() => player.current?.levels() ?? [0, 0]}
+            />
+            {showCurves && primary && (
+              <>
+                <div className="hsplit" data-tip="Höhe der Kurven ziehen" onPointerDown={(e) => {
+                  const from = curveHeight;
+                  splitter(e, (_, dy) => setCurveHeight(Math.max(130, Math.min(innerHeight * 0.6, from - dy))));
+                }} />
+                <div style={{ height: curveHeight }} className="curves-box">
+                  <CurveEditor clip={primary.clip} fps={fps} frame={frame} curves={curves} toggleCurve={toggleCurve} seek={seek} close={() => setCurves([])} />
+                </div>
+              </>
+            )}
+          </div>
           {panel && (
             <ClipPanel
               key={primary.clip.id}
@@ -819,57 +913,59 @@ export function App() {
               toggleCurve={toggleCurve}
             />
           )}
+          {showLeft && (
+            <div className="vsplit" style={{ left: leftWidth }} data-tip="Breite ziehen" onPointerDown={(e) => {
+              const from = leftWidth;
+              splitter(e, (dx) => setLeftWidth(Math.max(170, Math.min(innerWidth * 0.4, from + dx))));
+            }} />
+          )}
+          {panel && (
+            <div className="vsplit" style={{ right: panelWidth }} data-tip="Breite ziehen" onPointerDown={(e) => {
+              const from = panelWidth;
+              splitter(e, (dx) => setPanelWidth(Math.max(250, Math.min(innerWidth * 0.5, from - dx))));
+            }} />
+          )}
         </div>
-        <div className="tools">
-          <div className="segmented">
-            <button type="button" className={blade ? "" : "active"} data-tip="Auswählen und verschieben (V)" aria-label="Auswahlwerkzeug" onClick={() => setBlade(false)}>
-              <Pointer size={14} />
-            </button>
-            <button type="button" className={blade ? "active" : ""} data-tip="Klinge: Clip an der Klickstelle teilen (C)" aria-label="Klingenwerkzeug" onClick={() => setBlade(true)}>
-              <Blade size={14} />
-            </button>
-          </div>
-          <button type="button" disabled={length === 0} onClick={split} data-tip="An der Abspielposition teilen (S)">Teilen</button>
-          <button type="button" className="icon" disabled={!chosen.length} onClick={() => remove(false)} data-tip="Löschen (Entf)" aria-label="Löschen">
-            <Trash />
-          </button>
-          <button type="button" disabled={!chosen.length} onClick={() => remove(true)} data-tip="Löschen und Lücke schließen (Umschalt+Entf)">
-            Lücke schließen
-          </button>
-          <button type="button" className="icon" onClick={() => void marker()} data-tip="Anmerkung für Claude (M)" aria-label="Anmerkung">
-            <Flag />
-          </button>
-          <div className="spacer" />
-          <span className="hint">
-            {chosen.length > 1 ? `${chosen.length} Clips ausgewählt` : blade ? "Klick auf einen Clip teilt ihn" : ""}
-          </span>
+        <div className="lower">
           <div className="resize-timeline" data-tip="Höhe der Timeline ziehen" onPointerDown={(e) => {
             const from = timelineHeight;
-            splitter(e, (_, dy) => setTimelineHeight(Math.max(140, Math.min(innerHeight * 0.65, from - dy))));
+            splitter(e, (_, dy) => setTimelineHeight(Math.max(160, Math.min(innerHeight * 0.7, from - dy))));
           }} />
+          <Toolbar
+            blade={blade}
+            snapOn={snapOn}
+            hasSelection={chosen.length > 0}
+            canGroup={selected.length > 1}
+            canUngroup={chosen.some((c) => c.clip.group)}
+            hasRange={project.markIn !== null || project.markOut !== null}
+            hasProject={length > 0}
+            curvesOpen={showCurves}
+            trackSize={trackSize === "s" ? "klein" : trackSize === "m" ? "mittel" : "groß"}
+            act={(id) => handlers[id]?.()}
+          />
+          <Timeline
+            project={project}
+            frame={frame}
+            playing={playing}
+            selected={selected}
+            select={selectIds}
+            touched={touched}
+            labels={infos}
+            zoom={zoom}
+            scroll={scroll}
+            setView={setView}
+            seek={seek}
+            blade={blade}
+            snapOn={snapOn}
+            trackSize={trackSize}
+            pauses={pauses}
+            togglePause={togglePause}
+            clipItems={clipItems}
+            laneItems={laneItems}
+            trackItems={trackItems}
+            openPanel={() => setShowPanel(true)}
+          />
         </div>
-        <Timeline
-          project={project}
-          frame={frame}
-          playing={playing}
-          selected={selected}
-          select={setSelected}
-          touched={touched}
-          labels={infos}
-          zoom={zoom}
-          scroll={scroll}
-          setView={setView}
-          seek={seek}
-          blade={blade}
-          curves={curves}
-          toggleCurve={toggleCurve}
-          pauses={pauses}
-          togglePause={togglePause}
-          clipItems={clipItems}
-          laneItems={laneItems}
-          trackItems={trackItems}
-          openPanel={() => setShowPanel(true)}
-        />
       </div>
 
       <aside className="claude" hidden={!showClaude}>
@@ -896,21 +992,8 @@ export function App() {
       {dialog === "export" && (
         <ExportDialog project={project} dir={state.dir} frame={frame} selection={selection} close={() => setDialog(null)} started={() => setDialog(null)} />
       )}
-      {dialog === "shortcuts" && (
-        <Dialog title="Tastenkürzel" close={() => setDialog(null)}>
-          <dl className="shortcuts">
-            {SHORTCUTS.map(([keys, what]) => (
-              <div key={keys}>
-                <dt>{keys}</dt>
-                <dd>{what}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="row end">
-            <button type="button" className="primary" onClick={() => setDialog(null)}>Schließen</button>
-          </div>
-        </Dialog>
-      )}
+      {dialog === "shortcuts" && <ShortcutsDialog close={() => setDialog(null)} />}
+      {dialog === "design" && <DesignDialog project={project} close={() => setDialog(null)} />}
       {importing && (
         <ImportDialog
           count={importing.length}

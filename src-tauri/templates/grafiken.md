@@ -7,7 +7,11 @@ description: Titel, Bauchbinden, Untertitel, Diagramme und Erklärgrafiken in VV
 
 Erst schauen, ob eine Vorlage passt (`list_graphics`): einsetzen mit
 `add_clip {media: "g:titel", at, duration, params}`, ändern mit `set_clip {clip, params}`.
-Die Vorlagen liegen in `grafiken/*.js` und sind gute Beispiele.
+Die mitgelieferten Vorlagen (`grafiken/*.js`) zeichnen nach dem **Video-Design** des Projekts: Farben,
+Schriften und Formen für alle zugleich ändert man mit `set_design` (Menü „Video Design“), nicht in den
+Dateien. Eigene Grafiken schreibst du wie unten; wer das Design benutzen will, ruft in `draw`
+`designed(ctx, t, p, info, "bauchbinde")` auf (Arten: bauchbinde, titel, kapitel, stichpunkte, zahl,
+diagramm, markierung, wort-fuer-wort) und liest Farben aus `info.design.colors`.
 
 ## Eigene Grafik (`save_graphic`)
 

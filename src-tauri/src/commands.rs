@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::anim::{self, Ease, Key};
+use crate::anim::{self, Ease, Key, BEZIER};
 use crate::effects;
 use crate::model::{Blend, Caption, Clip, Effect, Fit, Marker, MediaKind, Project, Track, TrackKind, Transition};
 
@@ -51,6 +51,15 @@ pub struct KeyInput {
     pub value: f64,
     #[serde(default)]
     pub ease: Ease,
+    /// Handles of a free curve to the next keyframe (x1, y1, x2, y2).
+    pub bezier: Option<[f64; 4]>,
+}
+
+fn handles(b: [f64; 4]) -> Result<[f64; 4], String> {
+    if b.iter().any(|v| !v.is_finite()) {
+        return Err("bezier: vier Zahlen".into());
+    }
+    Ok([b[0].clamp(0.0, 1.0), b[1].clamp(-4.0, 5.0), b[2].clamp(0.0, 1.0), b[3].clamp(-4.0, 5.0)])
 }
 
 #[derive(Debug, Deserialize)]
@@ -150,6 +159,7 @@ pub enum Command {
         at: f64,
         value: Option<f64>,
         ease: Option<Ease>,
+        bezier: Option<[f64; 4]>,
     },
     RemoveKey {
         clip: String,
@@ -198,6 +208,7 @@ pub enum Command {
         muted: Option<bool>,
         hidden: Option<bool>,
         locked: Option<bool>,
+        solo: Option<bool>,
         name: Option<String>,
         volume: Option<f64>,
     },
@@ -213,6 +224,8 @@ pub enum Command {
         id: String,
         text: Option<String>,
         done: Option<bool>,
+        /// Seconds; moves the marker.
+        at: Option<f64>,
     },
     RemoveMarker {
         id: String,
@@ -223,6 +236,10 @@ pub enum Command {
         mark_out: Option<f64>,
         #[serde(default)]
         clear: bool,
+        #[serde(default)]
+        clear_in: bool,
+        #[serde(default)]
+        clear_out: bool,
     },
     AddCaption {
         at: f64,
@@ -248,6 +265,18 @@ pub enum Command {
         y: Option<f64>,
         accent: Option<String>,
         visible: Option<bool>,
+    },
+    /// Clips that belong together from now on (two or more).
+    Group {
+        clips: Vec<String>,
+    },
+    /// Dissolves the groups the clips belong to.
+    Ungroup {
+        clips: Vec<String>,
+    },
+    /// The design of the graphics; null brings back the standard design.
+    SetDesign {
+        design: Option<Value>,
     },
     SetProject {
         name: Option<String>,
@@ -518,6 +547,47 @@ fn keep_inside_source(project: &Project, clip: &mut Clip) -> Result<(), String> 
 }
 
 /// Applies one command and says in a short sentence what happened.
+/// What an undo step is called in the history list.
+pub fn label(command: &Command) -> String {
+    let debug = format!("{command:?}");
+    let name = debug.split([' ', '{', '(']).next().unwrap_or("");
+    match name {
+        "AddClip" => "Clip hinzugefügt",
+        "Split" => "Geteilt",
+        "Trim" => "Gekürzt",
+        "Move" | "MoveMany" => "Verschoben",
+        "Delete" => "Gelöscht",
+        "Paste" => "Eingefügt",
+        "CutRange" => "Bereich geschnitten",
+        "CloseGap" => "Lücke geschlossen",
+        "Slip" => "Ausschnitt verschoben",
+        "Roll" => "Schnitt verschoben",
+        "SetClip" => "Clip geändert",
+        "SetKeys" | "SetKey" => "Keyframe",
+        "RemoveKey" => "Keyframe entfernt",
+        "AddEffect" => "Effekt hinzugefügt",
+        "SetEffect" => "Effekt geändert",
+        "RemoveEffect" => "Effekt entfernt",
+        "MoveEffect" => "Effekt verschoben",
+        "SetTransition" => "Übergang",
+        "DetachAudio" => "Ton abgetrennt",
+        "AddTrack" => "Spur hinzugefügt",
+        "RemoveTrack" => "Spur entfernt",
+        "SetTrack" | "MoveTrack" => "Spur geändert",
+        "AddMarker" => "Marker gesetzt",
+        "UpdateMarker" => "Marker geändert",
+        "RemoveMarker" => "Marker gelöscht",
+        "SetRange" => "In/Out-Bereich",
+        "AddCaption" | "SetCaption" | "RemoveCaption" | "ClearCaptions" | "SetCaptionStyle" => "Untertitel",
+        "Group" => "Gruppiert",
+        "Ungroup" => "Gruppe gelöst",
+        "SetDesign" => "Design",
+        "SetProject" => "Projekt geändert",
+        other => other,
+    }
+    .into()
+}
+
 pub fn apply(project: &mut Project, command: Command) -> Result<String, String> {
     let fps = project.timeline.fps;
     let secs = |f: u32| f as f64 / fps as f64;
@@ -720,8 +790,21 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             let at = frames(at, fps)?;
             let first = clips.iter().map(|p| p.clip.start).min().ok_or("nichts zum Einfügen")?;
             let mut made = Vec::new();
+            // Pasted groups are new groups, and only if more than one of them came along.
+            let mut groups: std::collections::HashMap<String, (usize, Option<String>)> = std::collections::HashMap::new();
+            for pasted in &clips {
+                if let Some(g) = &pasted.clip.group {
+                    groups.entry(g.clone()).or_insert((0, None)).0 += 1;
+                }
+            }
+            for (_, (count, new)) in groups.iter_mut() {
+                if *count > 1 {
+                    *new = Some(project.fresh_id("g"));
+                }
+            }
             for pasted in clips {
                 let mut clip = *pasted.clip;
+                clip.group = clip.group.and_then(|g| groups.get(&g).and_then(|(_, new)| new.clone()));
                 let kind = kind_of(project, &clip.media)?;
                 let side = match track_index(project, &pasted.track) {
                     Ok(t) => project.timeline.tracks[t].kind,
@@ -918,7 +1001,11 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
                 if !k.value.is_finite() {
                     return Err("value: eine Zahl".into());
                 }
-                list.push(Key { t: frames(k.at, fps)?.min(c.duration), v: k.value.clamp(min, max), e: k.ease });
+                let (e, b) = match k.bezier {
+                    Some(b) => (Ease::Bezier, Some(handles(b)?)),
+                    None => (k.ease, (k.ease == Ease::Bezier).then_some(BEZIER)),
+                };
+                list.push(Key { t: frames(k.at, fps)?.min(c.duration), v: k.value.clamp(min, max), e, b });
             }
             list.sort_by_key(|k| k.t);
             list.dedup_by_key(|k| k.t);
@@ -932,19 +1019,20 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             project.timeline.tracks[t].clips[i] = c;
             Ok(format!("{prop} von Clip {clip}: {count} Keyframes"))
         }
-        Command::SetKey { clip, prop, at, value, ease } => {
+        Command::SetKey { clip, prop, at, value, ease, bezier } => {
             let (t, i) = editable(project, &clip)?;
             let mut c = project.timeline.tracks[t].clips[i].clone();
             let (min, max, base) = property(&c, &prop)?;
             let at = frames(at, fps)?.min(c.duration);
             let keys = c.keys.entry(prop.clone()).or_default();
             let current = anim::value_at(keys, at as f64, base);
-            let previous_ease = keys.iter().rev().find(|k| k.t <= at).map(|k| k.e);
-            let key = Key {
-                t: at,
-                v: value.filter(|v| v.is_finite()).unwrap_or(current).clamp(min, max),
-                e: ease.or(previous_ease).unwrap_or_default(),
+            let previous = keys.iter().rev().find(|k| k.t <= at).map(|k| (k.e, k.b));
+            let (e, b) = match (bezier, ease) {
+                (Some(b), _) => (Ease::Bezier, Some(handles(b)?)),
+                (None, Some(e)) => (e, (e == Ease::Bezier).then_some(BEZIER)),
+                (None, None) => previous.unwrap_or((Ease::Smooth, None)),
             };
+            let key = Key { t: at, v: value.filter(|v| v.is_finite()).unwrap_or(current).clamp(min, max), e, b };
             match keys.binary_search_by_key(&at, |k| k.t) {
                 Ok(found) => keys[found] = key,
                 Err(place) => keys.insert(place, key),
@@ -1101,12 +1189,13 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             let gone = project.timeline.tracks.remove(t);
             Ok(format!("Spur {track} mit {} Clip(s) gelöscht", gone.clips.len()))
         }
-        Command::SetTrack { track, muted, hidden, locked, name, volume } => {
+        Command::SetTrack { track, muted, hidden, locked, solo, name, volume } => {
             let t = track_index(project, &track)?;
             let entry = &mut project.timeline.tracks[t];
             entry.muted = muted.unwrap_or(entry.muted);
             entry.hidden = hidden.unwrap_or(entry.hidden);
             entry.locked = locked.unwrap_or(entry.locked);
+            entry.solo = solo.unwrap_or(entry.solo);
             if let Some(name) = name {
                 entry.name = name.chars().take(30).collect();
             }
@@ -1134,7 +1223,8 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             project.timeline.markers.sort_by_key(|m| m.at);
             Ok(format!("Marker {id} bei {:.2}s", secs(at)))
         }
-        Command::UpdateMarker { id, text, done } => {
+        Command::UpdateMarker { id, text, done, at } => {
+            let moved = at.map(|at| frames(at, fps)).transpose()?;
             let marker = project
                 .timeline
                 .markers
@@ -1145,6 +1235,10 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
                 marker.text = text;
             }
             marker.done = done.unwrap_or(marker.done);
+            if let Some(frame) = moved {
+                marker.at = frame;
+                project.timeline.markers.sort_by_key(|m| m.at);
+            }
             Ok(format!("Marker {id} geändert"))
         }
         Command::RemoveMarker { id } => {
@@ -1155,12 +1249,18 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             }
             Ok(format!("Marker {id} gelöscht"))
         }
-        Command::SetRange { mark_in, mark_out, clear } => {
+        Command::SetRange { mark_in, mark_out, clear, clear_in, clear_out } => {
             let tl = &mut project.timeline;
             if clear {
                 tl.mark_in = None;
                 tl.mark_out = None;
                 return Ok("In- und Out-Punkt entfernt".into());
+            }
+            if clear_in {
+                tl.mark_in = None;
+            }
+            if clear_out {
+                tl.mark_out = None;
             }
             if let Some(t) = mark_in {
                 tl.mark_in = Some(frames(t, fps)?);
@@ -1245,6 +1345,66 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             }
             style.visible = visible.unwrap_or(style.visible);
             Ok("Untertitel-Stil geändert".into())
+        }
+        Command::Group { clips } => {
+            let mut touched: Vec<String> = Vec::new();
+            for id in &clips {
+                let clip = clip_mut(project, id)?;
+                // Clips that were grouped before join the new group with all of theirs.
+                if let Some(old) = clip.group.clone() {
+                    touched.push(old);
+                }
+            }
+            let members: Vec<String> = project
+                .timeline
+                .tracks
+                .iter()
+                .flat_map(|t| &t.clips)
+                .filter(|c| clips.contains(&c.id) || c.group.as_ref().is_some_and(|g| touched.contains(g)))
+                .map(|c| c.id.clone())
+                .collect();
+            if members.len() < 2 {
+                return Err("zum Gruppieren braucht es mindestens zwei Clips".into());
+            }
+            let group = project.fresh_id("g");
+            for track in &mut project.timeline.tracks {
+                for clip in &mut track.clips {
+                    if members.contains(&clip.id) {
+                        clip.group = Some(group.clone());
+                    }
+                }
+            }
+            Ok(format!("Gruppe {group} aus {} Clips", members.len()))
+        }
+        Command::Ungroup { clips } => {
+            let mut groups: Vec<String> = Vec::new();
+            for id in &clips {
+                if let Some(group) = clip_mut(project, id)?.group.clone() {
+                    groups.push(group);
+                }
+            }
+            let mut freed = 0;
+            for track in &mut project.timeline.tracks {
+                for clip in &mut track.clips {
+                    if clip.group.as_ref().is_some_and(|g| groups.contains(g)) {
+                        clip.group = None;
+                        freed += 1;
+                    }
+                }
+            }
+            if freed == 0 {
+                return Err("diese Clips gehören zu keiner Gruppe".into());
+            }
+            Ok(format!("{freed} Clips aus der Gruppe gelöst"))
+        }
+        Command::SetDesign { design } => {
+            if let Some(design) = &design {
+                if !design.is_object() || design.to_string().len() > 300_000 {
+                    return Err("design: ein Objekt, höchstens 300 KB".into());
+                }
+            }
+            project.timeline.design = design;
+            Ok("Design geändert".into())
         }
         Command::SetProject { name, width, height, fps: new_fps } => {
             let tl = &mut project.timeline;

@@ -3,20 +3,30 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::commands::{apply, Command};
+use crate::commands::{apply, label, Command};
 use crate::model::{Project, Timeline};
 
 pub const EXTENSION: &str = "vvps";
 /// What the project file was called before it got its own extension.
 const OLD_FILE: &str = "project.vvps.json";
 const UNDO_LIMIT: usize = 200;
+/// Safety copies of the project file: one at opening, then at most one every few minutes.
+const BACKUP_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
+const BACKUPS_KEPT: usize = 24;
+
+/// A state to go back to, and what the change after it was.
+struct Step {
+    label: String,
+    timeline: Timeline,
+}
 
 pub struct Store {
     pub dir: PathBuf,
     pub file: PathBuf,
     pub project: Project,
-    undo: Vec<Timeline>,
-    redo: Vec<Timeline>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+    last_backup: Option<std::time::Instant>,
 }
 
 /// The project file of a folder, if it has one.
@@ -82,7 +92,10 @@ impl Store {
             }
             None => Project::new(&name),
         };
-        let store = Store { dir, file, project, undo: Vec::new(), redo: Vec::new() };
+        let mut store = Store { dir, file, project, undo: Vec::new(), redo: Vec::new(), last_backup: None };
+        if source.is_some() {
+            store.backup();
+        }
         store.save()?;
         if source.as_deref() == Some(old.as_path()) {
             let _ = std::fs::remove_file(old);
@@ -99,12 +112,33 @@ impl Store {
         std::fs::rename(&tmp, &self.file).map_err(|e| e.to_string())
     }
 
+    /// Copies the project file to `.vvps/backups` and drops the oldest copies.
+    fn backup(&mut self) {
+        self.last_backup = Some(std::time::Instant::now());
+        let folder = self.dir.join(".vvps").join("backups");
+        if !self.file.is_file() || std::fs::create_dir_all(&folder).is_err() {
+            return;
+        }
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let stem = self.file.file_stem().and_then(|s| s.to_str()).unwrap_or("projekt");
+        let _ = std::fs::copy(&self.file, folder.join(format!("{stem}-{secs}.{EXTENSION}")));
+        let mut copies: Vec<PathBuf> = std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        copies.sort();
+        for old in copies.iter().take(copies.len().saturating_sub(BACKUPS_KEPT)) {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+
     /// Changes the timeline as one undo step, or not at all.
     pub fn change<T>(&mut self, edit: impl FnOnce(&mut Project) -> Result<T, String>) -> Result<T, String> {
+        self.change_as("Änderung", edit)
+    }
+
+    pub fn change_as<T>(&mut self, name: &str, edit: impl FnOnce(&mut Project) -> Result<T, String>) -> Result<T, String> {
         let mut draft = self.project.clone();
         let result = edit(&mut draft)?;
         if draft.timeline != self.project.timeline {
-            self.undo.push(self.project.timeline.clone());
+            self.undo.push(Step { label: name.into(), timeline: self.project.timeline.clone() });
             if self.undo.len() > UNDO_LIMIT {
                 self.undo.remove(0);
             }
@@ -112,13 +146,21 @@ impl Store {
         }
         self.project = draft;
         self.save()?;
+        if self.last_backup.is_none_or(|t| t.elapsed() > BACKUP_EVERY) {
+            self.backup();
+        }
         Ok(result)
     }
 
     /// Runs all commands or none. Together they are one undo step.
     pub fn run(&mut self, commands: Vec<Command>) -> Result<Vec<String>, String> {
         let many = commands.len() > 1;
-        self.change(|draft| {
+        let name = match commands.first() {
+            Some(first) if many => format!("{} (+{})", label(first), commands.len() - 1),
+            Some(first) => label(first),
+            None => "Änderung".into(),
+        };
+        self.change_as(&name, |draft| {
             let mut said = Vec::new();
             for (i, command) in commands.into_iter().enumerate() {
                 said.push(apply(draft, command).map_err(|e| {
@@ -135,14 +177,16 @@ impl Store {
 
     pub fn undo(&mut self) -> Result<bool, String> {
         let Some(previous) = self.undo.pop() else { return Ok(false) };
-        self.redo.push(std::mem::replace(&mut self.project.timeline, previous));
+        let was = std::mem::replace(&mut self.project.timeline, previous.timeline);
+        self.redo.push(Step { label: previous.label, timeline: was });
         self.save()?;
         Ok(true)
     }
 
     pub fn redo(&mut self) -> Result<bool, String> {
         let Some(next) = self.redo.pop() else { return Ok(false) };
-        self.undo.push(std::mem::replace(&mut self.project.timeline, next));
+        let was = std::mem::replace(&mut self.project.timeline, next.timeline);
+        self.undo.push(Step { label: next.label, timeline: was });
         self.save()?;
         Ok(true)
     }
@@ -158,10 +202,18 @@ impl Store {
         });
         self.file = file;
         self.project.timeline.name = name.into();
-        for timeline in self.undo.iter_mut().chain(&mut self.redo) {
-            timeline.name = name.into();
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.timeline.name = name.into();
         }
         self.save()
+    }
+
+    /// What the undo steps were: oldest first, and the redo steps with the next one first.
+    pub fn history(&self) -> (Vec<&str>, Vec<&str>) {
+        (
+            self.undo.iter().map(|s| s.label.as_str()).collect(),
+            self.redo.iter().rev().map(|s| s.label.as_str()).collect(),
+        )
     }
 
     pub fn can_undo(&self) -> bool {

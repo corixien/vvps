@@ -37,7 +37,13 @@ pub fn describe(project: &Project) -> Value {
                 .keys
                 .iter()
                 .map(|(prop, keys)| {
-                    let list: Vec<Value> = keys.iter().map(|k| json!({"at": secs(k.t), "value": k.v, "ease": k.e})).collect();
+                    let list: Vec<Value> = keys.iter().map(|k| {
+                        let mut key = json!({"at": secs(k.t), "value": k.v, "ease": k.e});
+                        if let Some(b) = k.b {
+                            key["bezier"] = json!(b);
+                        }
+                        key
+                    }).collect();
                     (prop.clone(), json!(list))
                 })
                 .collect();
@@ -85,7 +91,7 @@ pub fn describe(project: &Project) -> Value {
                 "kind": t.kind,
                 "clips": t.clips.iter().map(&clip).collect::<Vec<_>>(),
             });
-            for (key, set) in [("muted", t.muted), ("hidden", t.hidden), ("locked", t.locked)] {
+            for (key, set) in [("muted", t.muted), ("hidden", t.hidden), ("locked", t.locked), ("solo", t.solo)] {
                 if set {
                     track[key] = json!(true);
                 }
@@ -104,6 +110,9 @@ pub fn describe(project: &Project) -> Value {
     });
     if tl.mark_in.is_some() || tl.mark_out.is_some() {
         out["range"] = json!({"in": tl.mark_in.map(&secs), "out": tl.mark_out.map(&secs)});
+    }
+    if let Some(design) = &tl.design {
+        out["design"] = design.clone();
     }
     if !tl.captions.is_empty() {
         out["captions"] = json!({

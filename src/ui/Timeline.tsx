@@ -3,11 +3,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { run } from "../core";
 import { shownCaptions, type Shown } from "../engine/captions";
 import { timecode } from "../engine/timeline";
+import { byId, TRANSITIONS } from "../engine/transitions";
 import { clipEnd, projectLength, type Clip, type Project, type Track } from "../types";
-import { propLabel } from "./ClipPanel";
 import { drag, Slider } from "./controls";
-import { CurveLane } from "./CurveLane";
-import { Close, Eye, EyeOff, Lock, More, Muted, Plus, Sound, Unlock } from "./Icons";
+import { Eye, EyeOff, Lock, More, Muted, Plus, Sound, Unlock } from "./Icons";
 import { Dropdown, MenuList, type Item } from "./Menu";
 import { ask, contextMenu } from "./Popups";
 import { ClipView, type ClipViewProps } from "./TimelineClip";
@@ -34,8 +33,9 @@ interface Props {
   setView: (zoom: number, scroll: number) => void;
   seek: (frame: number) => void;
   blade: boolean;
-  curves: string[];
-  toggleCurve: (prop: string) => void;
+  /** Edges of clips, markers and the playhead pull things towards them. */
+  snapOn: boolean;
+  trackSize: TrackSize;
   pauses: Pauses | null;
   togglePause: (index: number) => void;
   clipItems: (clip: Clip, track: Track, frame: number) => Item[];
@@ -52,12 +52,27 @@ interface Drag {
   track: string;
 }
 
-type Row =
-  | { kind: "captions"; height: number }
-  | { kind: "track"; track: Track; height: number }
-  | { kind: "curve"; track: Track; clip: Clip; prop: string; height: number };
+type Row = { kind: "captions"; height: number } | { kind: "track"; track: Track; height: number };
+
+export type TrackSize = "s" | "m" | "l";
+/** Height of a video and an audio track in pixels. */
+export const TRACK_HEIGHTS: Record<TrackSize, [number, number]> = { s: [46, 34], m: [70, 52], l: [108, 84] };
 
 const SNAP_PX = 8;
+
+/** A colour for a group id, the same one every time. */
+const groupColor = (id: string) => {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `hsl(${h} 65% 62%)`;
+};
+
+/** Where the transition of `clips[i]` runs: on the cut to the clip before it, or from its start. */
+function transitionSpan(clips: Clip[], i: number, duration = clips[i]!.transition!.duration) {
+  const before = clips[i - 1];
+  const joined = !!before && clipEnd(before) === clips[i]!.start;
+  return { joined, begin: joined ? clips[i]!.start - Math.floor(duration / 2) : clips[i]!.start, duration };
+}
 
 export function Timeline(p: Props) {
   const { project, frame, zoom, scroll, setView, seek, selected, select } = p;
@@ -68,10 +83,13 @@ export function Timeline(p: Props) {
   const [width, setWidth] = useState(800);
   const [dragging, setDrag] = useState<Drag | null>(null);
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  /** What is being dragged in the ruler, in frames, before it is saved. */
+  const [rulerDrag, setRulerDrag] = useState<{ marker?: { id: string; at: number }; range?: [number | null, number | null] } | null>(null);
+  const [transitionDrag, setTransitionDrag] = useState<{ clip: string; duration: number } | null>(null);
+  const [pickedTransition, setPickedTransition] = useState<string | null>(null);
   const length = projectLength(project);
   const viewLeft = scroll * zoom;
   const names = new Map(project.media.map((m) => [m.id, m]));
-  const primary = selected.at(-1);
 
   useLayoutEffect(() => {
     const el = lanes.current!;
@@ -87,7 +105,8 @@ export function Timeline(p: Props) {
   );
 
   /** Nearest edge, marker or playhead within a few pixels. */
-  const snap = (value: number, except: string[]) => {
+  const snap = (value: number, except: string[], off = false) => {
+    if (!p.snapOn !== off) return value;
     const points = [
       0,
       frame,
@@ -117,9 +136,12 @@ export function Timeline(p: Props) {
       return;
     }
     if (mode === "move" && (e.ctrlKey || e.shiftKey)) {
-      select(selected.includes(clip.id) ? selected.filter((id) => id !== clip.id) : [...selected, clip.id]);
+      // A group is picked and dropped as a whole.
+      const members = clip.group ? project.tracks.flatMap((t) => t.clips).filter((c) => c.group === clip.group).map((c) => c.id) : [clip.id];
+      select(selected.includes(clip.id) ? selected.filter((id) => !members.includes(id)) : [...selected, ...members]);
       return;
     }
+    const clickedAt = frameAt(e.clientX);
     const ids = mode === "move" && selected.includes(clip.id) ? [...selected.filter((id) => id !== clip.id), clip.id] : [clip.id];
     select(ids);
     if (track.locked) return;
@@ -140,8 +162,8 @@ export function Timeline(p: Props) {
         let to = track.id;
         if (mode === "move") {
           const start = Math.max(0, clip.start + delta);
-          const atStart = snap(start, ids);
-          const snapped = atStart !== start ? atStart : snap(start + clip.duration, ids) - clip.duration;
+          const atStart = snap(start, ids, m.altKey);
+          const snapped = atStart !== start ? atStart : snap(start + clip.duration, ids, m.altKey) - clip.duration;
           moved = Math.max(-earliest, snapped - clip.start);
           if (ids.length === 1) {
             const lane = document
@@ -152,10 +174,10 @@ export function Timeline(p: Props) {
             to = fits ? target.id : (next?.track ?? track.id);
           }
         } else if (mode === "start") {
-          moved = snap(clip.start + delta, ids) - clip.start;
+          moved = snap(clip.start + delta, ids, m.altKey) - clip.start;
           moved = Math.min(clip.duration - 1, Math.max(-clip.start, moved));
         } else if (mode === "end") {
-          moved = Math.max(1 - clip.duration, snap(clipEnd(clip) + delta, ids) - clipEnd(clip));
+          moved = Math.max(1 - clip.duration, snap(clipEnd(clip) + delta, ids, m.altKey) - clipEnd(clip));
         } else {
           const base = mode === "fadeIn" ? clip.fadeIn + delta : clip.fadeOut - delta;
           moved = Math.min(clip.duration, Math.max(0, base));
@@ -168,6 +190,8 @@ export function Timeline(p: Props) {
         if (!done) {
           // A plain click on one of several selected clips picks that one.
           if (mode === "move" && ids.length > 1) select([clip.id]);
+          // A click anywhere puts the playhead there.
+          if (mode === "move") seek(clickedAt);
           return;
         }
         const at = (f: number) => f / fps;
@@ -256,10 +280,7 @@ export function Timeline(p: Props) {
   const captions = project.captions.length ? shownCaptions(project) : [];
   if (captions.length) rows.push({ kind: "captions", height: 30 });
   for (const track of project.tracks) {
-    rows.push({ kind: "track", track, height: track.kind === "video" ? 52 : 42 });
-    const clip = track.clips.find((c) => c.id === primary);
-    if (!clip) continue;
-    for (const prop of p.curves) if (clip.keys[prop]?.length) rows.push({ kind: "curve", track, clip, prop, height: 64 });
+    rows.push({ kind: "track", track, height: TRACK_HEIGHTS[p.trackSize][track.kind === "video" ? 0 : 1] });
   }
 
   // Ruler steps that stay readable at any zoom.
@@ -271,7 +292,149 @@ export function Timeline(p: Props) {
     return step < 0.5 ? code.slice(3) : code.slice(s >= 3600 ? 0 : 3, 8);
   };
 
-  const range = project.markIn !== null || project.markOut !== null ? ([project.markIn ?? 0, project.markOut ?? length] as const) : null;
+  const points = rulerDrag?.range ?? [project.markIn, project.markOut];
+  const range = points[0] !== null || points[1] !== null ? ([points[0] ?? 0, points[1] ?? length] as const) : null;
+
+  const markerDown = (e: React.PointerEvent, id: string, at: number) => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    const from = e.clientX;
+    let moved = false;
+    let last = at;
+    drag(
+      e,
+      (m) => {
+        if (!moved && Math.abs(m.clientX - from) < 4) return;
+        moved = true;
+        last = snap(frameAt(m.clientX), [], m.altKey);
+        setRulerDrag({ marker: { id, at: last } });
+      },
+      () => {
+        setRulerDrag(null);
+        if (moved) void run({ cmd: "update_marker", id, at: last / fps });
+        else seek(at);
+      },
+    );
+  };
+
+  /** Drags the in point, the out point or the whole range. */
+  const rangeDown = (e: React.PointerEvent, part: "in" | "out" | "move") => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    const [a0, b0] = [project.markIn, project.markOut];
+    const grabbed = frameAt(e.clientX);
+    let moved = false;
+    let next: [number | null, number | null] = [a0, b0];
+    drag(
+      e,
+      (m) => {
+        if (!moved && Math.abs(m.clientX - e.clientX) < 3) return;
+        moved = true;
+        const delta = frameAt(m.clientX) - grabbed;
+        if (part === "in" && a0 !== null) next = [Math.max(0, Math.min((b0 ?? length) - 1, snap(a0 + delta, [], m.altKey))), b0];
+        else if (part === "out" && b0 !== null) next = [a0, Math.max((a0 ?? 0) + 1, snap(b0 + delta, [], m.altKey))];
+        else if (part === "move") {
+          const d = Math.max(delta, -Math.min(a0 ?? Infinity, b0 ?? Infinity));
+          next = [a0 === null ? null : a0 + d, b0 === null ? null : b0 + d];
+        }
+        setRulerDrag({ range: next });
+      },
+      () => {
+        setRulerDrag(null);
+        if (!moved) {
+          seek(grabbed);
+          return;
+        }
+        void run({ cmd: "set_range", ...(next[0] !== null ? { mark_in: next[0] / fps } : {}), ...(next[1] !== null ? { mark_out: next[1] / fps } : {}) });
+      },
+    );
+  };
+  const rangeItems: Item[] = [
+    { label: "In-Punkt entfernen", disabled: project.markIn === null, run: () => void run({ cmd: "set_range", clear_in: true }) },
+    { label: "Out-Punkt entfernen", disabled: project.markOut === null, run: () => void run({ cmd: "set_range", clear_out: true }) },
+    { label: "Bereich entfernen", keys: "Umschalt+X", run: () => void run({ cmd: "set_range", clear: true }) },
+  ];
+
+  const transitionItems = (clip: Clip): Item[] => [
+    ...(["ruhig", "edit"] as const).flatMap((group): Item[] => [
+      { heading: group === "ruhig" ? "Ruhig" : "Edit" },
+      ...TRANSITIONS.filter((t) => t.group === group).map((t) => ({
+        label: t.name,
+        checked: clip.transition?.id === t.id,
+        run: () => void run({ cmd: "set_transition", clip: clip.id, transition: t.id }),
+      })),
+    ]),
+    ...(clip.transition ? ["line" as const, { label: "Übergang entfernen", danger: true, run: () => void run({ cmd: "set_transition", clip: clip.id, transition: null }) }] : []),
+  ];
+
+  const transitionEdge = (e: React.PointerEvent, clip: Clip, clips: Clip[], i: number, side: "l" | "r") => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    const { joined } = transitionSpan(clips, i);
+    if (!joined && side === "l") return;
+    let last = clip.transition!.duration;
+    drag(
+      e,
+      (m) => {
+        const f = frameAt(m.clientX);
+        const length = joined ? 2 * (side === "r" ? f - clip.start : clip.start - f) : f - clip.start;
+        last = Math.round(Math.max(3, Math.min(fps * 4, length)));
+        setTransitionDrag({ clip: clip.id, duration: last });
+      },
+      () => {
+        setTransitionDrag(null);
+        if (last !== clip.transition!.duration) void run({ cmd: "set_transition", clip: clip.id, transition: clip.transition!.id, duration: last / fps });
+      },
+    );
+  };
+
+  /** The blocks of the transitions on a track, and a plus at every cut that has none. */
+  const transitionBlocks = (track: Track) =>
+    track.clips.map((clip, i) => {
+      const { joined } = transitionSpan(track.clips, i, clip.transition?.duration ?? 1);
+      if (!clip.transition) {
+        if (!joined || track.locked) return null;
+        return (
+          <button
+            type="button"
+            key={`add${clip.id}`}
+            className="cut-add"
+            style={{ left: px(clip.start) }}
+            data-tip="Übergang auf diesen Schnitt legen"
+            aria-label="Übergang hinzufügen"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => contextMenu(e, [{ heading: "Übergang auf diesen Schnitt" }, ...transitionItems(clip)])}
+          >
+            <Plus size={11} />
+          </button>
+        );
+      }
+      const duration = transitionDrag?.clip === clip.id ? transitionDrag.duration : clip.transition.duration;
+      const span = transitionSpan(track.clips, i, duration);
+      const info = byId(clip.transition.id);
+      return (
+        <div
+          key={`t${clip.id}`}
+          className={pickedTransition === clip.id ? "tblock picked" : "tblock"}
+          style={{ left: px(span.begin), width: Math.max(18, px(span.duration)) }}
+          data-tip={`${info.name} · ${(duration / fps).toFixed(1).replace(".", ",")} s · Ränder ziehen: Länge · Rechtsklick: ändern`}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            setPickedTransition(clip.id);
+            select([clip.id]);
+          }}
+          onDoubleClick={p.openPanel}
+          onContextMenu={(e) => {
+            select([clip.id]);
+            contextMenu(e, transitionItems(clip));
+          }}
+        >
+          <span className="tname">{info.name}</span>
+          <span className="tedge l" onPointerDown={(e) => transitionEdge(e, clip, track.clips, i, "l")} />
+          <span className="tedge r" onPointerDown={(e) => transitionEdge(e, clip, track.clips, i, "r")} />
+        </div>
+      );
+    });
   const shift = { transform: `translateX(${-viewLeft}px)` };
 
   const editCaption = async (c: Shown) => {
@@ -311,16 +474,6 @@ export function Timeline(p: Props) {
         </div>
       );
     }
-    if (row.kind === "curve") {
-      return (
-        <div className="head curve-head" style={style} key={`c${row.prop}`}>
-          <span className="track-name" data-tip="Punkt ziehen · Doppelklick: neuer Punkt · Rechtsklick: Verlauf">{propLabel(row.clip, row.prop)}</span>
-          <button type="button" className="bare" aria-label="Kurve schließen" data-tip="Kurve schließen" onClick={() => p.toggleCurve(row.prop)}>
-            <Close size={12} />
-          </button>
-        </div>
-      );
-    }
     const t = row.track;
     const set = (change: Record<string, unknown>) => void run({ cmd: "set_track", track: t.id, ...change });
     const rename = async () => {
@@ -339,6 +492,9 @@ export function Timeline(p: Props) {
         )}
         <button type="button" className={t.muted ? "bare off" : "bare"} data-tip={t.muted ? "Ton einschalten" : "Stumm schalten"} aria-label="Ton" onClick={() => set({ muted: !t.muted })}>
           {t.muted ? <Muted size={14} /> : <Sound size={14} />}
+        </button>
+        <button type="button" className={t.solo ? "bare solo" : "bare"} data-tip={t.solo ? "Solo ausschalten" : "Solo: nur diese Spur hören"} aria-label="Solo" onClick={() => set({ solo: !t.solo })}>
+          S
         </button>
         <button type="button" className={t.locked ? "bare off" : "bare"} data-tip={t.locked ? "Entsperren" : "Spur sperren"} aria-label="Sperren" onClick={() => set({ locked: !t.locked })}>
           {t.locked ? <Lock size={14} /> : <Unlock size={14} />}
@@ -382,13 +538,6 @@ export function Timeline(p: Props) {
                 <span className="edge end" onPointerDown={(e) => captionEdge(e, c, "end")} />
               </div>
             ))}
-        </div>
-      );
-    }
-    if (row.kind === "curve") {
-      return (
-        <div className="lane curve-lane" style={style} key={`c${row.prop}`} onPointerDown={scrub}>
-          <CurveLane clip={row.clip} prop={row.prop} fps={fps} left={px(row.clip.start)} width={Math.max(10, px(row.clip.duration))} height={row.height - 4} seek={seek} />
         </div>
       );
     }
@@ -441,6 +590,8 @@ export function Timeline(p: Props) {
               viewLeft,
               viewWidth: width,
               classes: classes.join(" "),
+              height: row.height,
+              group: clip.group ? groupColor(clip.group) : undefined,
               onDown: (e, mode) => clipDown(e, clip, home, mode),
               onMenu: (e) => {
                 if (!selected.includes(clip.id)) select([clip.id]);
@@ -454,6 +605,7 @@ export function Timeline(p: Props) {
             };
             return <ClipView key={clip.id} {...props} />;
           })}
+        {transitionBlocks(track)}
       </div>
     );
   };
@@ -482,7 +634,7 @@ export function Timeline(p: Props) {
               "line",
               { label: "Bereich beginnt hier", keys: "I", run: () => void run({ cmd: "set_range", mark_in: at }) },
               { label: "Bereich endet hier", keys: "O", run: () => void run({ cmd: "set_range", mark_out: at }) },
-              { label: "Bereich aufheben", disabled: !range, run: () => void run({ cmd: "set_range", clear: true }) },
+              ...rangeItems,
             ]);
           }}
         >
@@ -492,7 +644,18 @@ export function Timeline(p: Props) {
                 {tickLabel(s)}
               </span>
             ))}
-            {range && <i className="range" style={{ left: px(range[0]), width: Math.max(2, px(range[1] - range[0])) }} />}
+            {range && (
+              <div
+                className="range-bar"
+                style={{ left: px(range[0]), width: Math.max(8, px(range[1] - range[0])) }}
+                data-tip="In/Out-Bereich: ziehen verschiebt ihn, Rechtsklick: entfernen"
+                onPointerDown={(e) => rangeDown(e, "move")}
+                onContextMenu={(e) => contextMenu(e, rangeItems)}
+              >
+                {points[0] !== null && <span className="range-handle in" data-tip="In-Punkt ziehen" onPointerDown={(e) => rangeDown(e, "in")} />}
+                {points[1] !== null && <span className="range-handle out" data-tip="Out-Punkt ziehen" onPointerDown={(e) => rangeDown(e, "out")} />}
+              </div>
+            )}
             {project.markers.map((m) => {
               const edit = () =>
                 void ask("Anmerkung ändern", { value: m.text, ok: "Speichern", long: true }).then((text) => void (text && run({ cmd: "update_marker", id: m.id, text })));
@@ -501,13 +664,10 @@ export function Timeline(p: Props) {
                   type="button"
                   key={m.id}
                   className={m.done ? "marker done" : "marker"}
-                  style={{ left: px(m.at) }}
+                  style={{ left: px(rulerDrag?.marker?.id === m.id ? rulerDrag.marker.at : m.at) }}
                   data-tip={`${m.text}${m.done ? " (erledigt)" : ""}`}
                   aria-label={m.text}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    seek(m.at);
-                  }}
+                  onPointerDown={(e) => markerDown(e, m.id, m.at)}
                   onDoubleClick={edit}
                   onContextMenu={(e) =>
                     contextMenu(e, [

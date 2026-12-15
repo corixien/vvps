@@ -136,7 +136,9 @@ pub fn snapshot(app: &AppHandle) -> Value {
         .filter(|m| m.kind != MediaKind::Graphic && !Path::new(&m.path).is_file())
         .map(|m| m.id.as_str())
         .collect();
+    let (undo, redo) = store.history();
     json!({
+        "history": { "undo": undo, "redo": redo },
         "dir": store.dir.display().to_string(),
         "file": store.file.display().to_string(),
         "project": store.project,
@@ -289,11 +291,19 @@ fn missing(path: &Option<String>) -> bool {
     path.as_ref().is_none_or(|p| !Path::new(p).is_file())
 }
 
+/// Waveforms and strips of older versions are made again.
+const PEAKS_SUFFIX: &str = ".peaks2";
+const STRIP_SUFFIX: &str = "-strip2.jpg";
+
+fn outdated(path: &Option<String>, suffix: &str) -> bool {
+    missing(path) || !path.as_ref().is_some_and(|p| p.ends_with(suffix))
+}
+
 fn incomplete(item: &Media) -> bool {
     missing(&item.preview)
         || missing(&item.full)
-        || (item.has_audio && missing(&item.peaks))
-        || (item.kind == MediaKind::Video && missing(&item.strip))
+        || (item.has_audio && outdated(&item.peaks, PEAKS_SUFFIX))
+        || (item.kind == MediaKind::Video && outdated(&item.strip, STRIP_SUFFIX))
 }
 
 fn busy(editor: &Editor) -> Result<(), String> {
@@ -367,14 +377,14 @@ fn process(app: AppHandle, dir: PathBuf, item: Media) {
             item.preview.clone().unwrap_or_default()
         };
         let cache = dir.join("proxies");
-        if item.has_audio && missing(&item.peaks) {
-            let file = cache.join(format!("{}.peaks", item.id));
+        if item.has_audio && outdated(&item.peaks, PEAKS_SUFFIX) {
+            let file = cache.join(format!("{}{PEAKS_SUFFIX}", item.id));
             if media::peaks(Path::new(&item.path), &file).is_ok() {
                 update_media(&app, &dir, &item.id, |m| m.peaks = Some(file.display().to_string()));
             }
         }
-        if item.kind == MediaKind::Video && missing(&item.strip) {
-            let file = cache.join(format!("{}-strip.jpg", item.id));
+        if item.kind == MediaKind::Video && outdated(&item.strip, STRIP_SUFFIX) {
+            let file = cache.join(format!("{}{STRIP_SUFFIX}", item.id));
             if media::strip(Path::new(&preview), item.duration, &file).is_ok() {
                 update_media(&app, &dir, &item.id, |m| m.strip = Some(file.display().to_string()));
             }
@@ -444,7 +454,7 @@ pub fn relink(app: &AppHandle, id: &str, path: &str) -> Result<(), String> {
         (store.dir.clone(), item)
     };
     // Old proxies belong to the old file.
-    for suffix in ["-proxy.mp4", "-full.mp4", ".peaks", "-strip.jpg", ".m4a.mp4"] {
+    for suffix in ["-proxy.mp4", "-full.mp4", ".peaks", ".peaks2", "-strip.jpg", "-strip2.jpg", ".m4a.mp4"] {
         let _ = std::fs::remove_file(dir.join("proxies").join(format!("{id}{suffix}")));
     }
     allow_files(app, &item);
