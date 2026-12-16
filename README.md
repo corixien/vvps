@@ -52,6 +52,10 @@ Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projek
 - Auswahl mehrerer Clips, Klinge, Kopieren und Einfügen, Trimmen mit oder ohne Nachrücken,
   Schnitt verschieben, Standbild, rückwärts
 - Untere Leiste zum Scrollen; an ihren Enden ziehen ändert den Zoom
+- Mit `Q`/`W` Anfang oder Ende bis zur Abspielposition kürzen und nachrücken; den mit I/O markierten
+  Bereich mit `X` herausschneiden oder mit `Alt+X` leeren
+- Bild und abgetrennter Ton bleiben verknüpft (zusammen wählen, schieben, trimmen, löschen); mit Alt
+  nur eine Seite, für J- und L-Cuts
 
 **Bild und Animation**
 - Keyframes für Position, Größe, Drehung, Deckkraft, Zuschneiden, Farbe, Lautstärke und Tempo,
@@ -61,12 +65,16 @@ Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projek
 - Effekte: Weichzeichnen, Schärfen, Vignette, Glühen, Verpixeln, Wackeln, Greenscreen, Masken,
   Farbräder, Kurven, Farb-Looks (`.cube`) und mehr, dazu Mischmodi
 - 12 eigene Übergänge, animierte Titel und Grafiken
+- Einstellungsebene (Menü Grafik): ihre Farbe und Effekte gelten für alles, was darunter liegt
 
 **Ton und Sprache**
 - Rauschen entfernen, Equalizer, Kompressor, Echo, Lautheit; Musik bei Sprache automatisch leiser
 - Untertitel mit [whisper.cpp](https://github.com/ggml-org/whisper.cpp), in vielen Sprachen,
   alles auf dem eigenen Rechner (einmaliger Download in der App, etwa 500 MB)
 - Sprechpausen finden, in der Timeline ansehen, dann schneiden
+- Takt einer Musik erkennen (Rechtsklick auf den Clip): Striche auf den Schlägen, Schnitte rasten ein,
+  Tempo halbieren oder verdoppeln, Raster an die Abspielposition legen
+- Untertitel durchsuchen und ersetzen; Spracherkennung lässt sich abbrechen
 
 **Vorschau und Export**
 - Vorschau in wählbarer Auflösung, Hilfslinien, Social-Media-Ränder, Ausschnitte, Vollbild
@@ -79,6 +87,8 @@ Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projek
 **Claude**
 - Steuert alles über MCP und sieht Bilder des Materials und der fertigen Timeline
 - Das Gespräch gehört zum Projekt und wird beim Öffnen fortgesetzt
+- Statuszeile mit Stopp; Vorschläge, ausgewählte Clips und das aktuelle Bild landen im Eingabefeld,
+  ohne gesendet zu werden; Bilder aus der Zwischenablage mit Strg+V; Panel auf halbe Breite stellbar
 - Startseite (Klick aufs Logo): Video beschreiben, Dateien dazugeben, Claude richtet das Projekt ein
 
 ## Projekte
@@ -89,7 +99,7 @@ Namen oben benennt Projekt, Datei und Ordner um.
 
 ## Noch nicht
 
-Beat-Erkennung, ins Bild zeichnen, Zeitleisten ineinander verschachteln, Bildstabilisierung und
+Ins Bild zeichnen, Zeitleisten ineinander verschachteln, Bildstabilisierung und
 Bewegungsverfolgung.
 
 ## Tasten

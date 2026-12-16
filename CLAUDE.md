@@ -12,6 +12,7 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 - `src-tauri/src/editor.rs` – laufender Editor (Import, Export, Whisper, Umbenennen);
   `tools.rs` – die MCP-Werkzeuge; `mcp.rs` – Protokoll und Werkzeugliste
 - `anim.rs` Keyframes, `captions.rs` Untertitel, `speech.rs` whisper.cpp, `audio.rs` Tonmischung,
+  `beats.rs` Takterkennung,
   `export.rs` Formate, `session.rs` Claude-Gespräch je Projekt
 - `src-tauri/templates/` – CLAUDE.md und Skills, die in jedes Videoprojekt geschrieben werden
 - `src-tauri/graphics/` – Grafik-Vorlagen; `graphics.rs` legt sie in jedes Projekt
@@ -51,7 +52,7 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 
 ## Als Nächstes
 
-Beat-Erkennung, ins Bild zeichnen, mehr Übergänge und Sounds. Umfang an Kdenlive messen, bei
+Ins Bild zeichnen, mehr Übergänge und Sounds. Umfang an Kdenlive messen, bei
 Unklarheit den Nutzer fragen (siehe `docs/PLAN.md`).
 
 ## Design

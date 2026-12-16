@@ -120,3 +120,6 @@ Gebaut wird in Etappen, je ein Commit; danach Bibliothek (Sounds, Musik, Vorlage
 5. Einstellungsebene: ein Clip, dessen Effekte für alles darunter gelten.
 6. Claude-Chat: Statuszeile mit Stopp, Schnellaktionen (legen Text ins Feld), „Auswahl“ und „Bild an Claude“,
    Bilder per Strg+V, breiteres Terminal, Änderungen in Klartext.
+
+Stand 16.12.2026: 1 bis 6 sind gebaut. Eine Einstellungsebene ist ein Clip mit dem Medium `adjust`
+(`MediaKind::Adjustment`), das Beat-Raster liegt als `beats` je Medium in der Projektdatei.
