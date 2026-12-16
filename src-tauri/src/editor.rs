@@ -855,6 +855,22 @@ pub fn find_pauses(app: &AppHandle, track: &str, min: f64, pad: f64, threshold: 
 }
 
 /// Writes volume keyframes so the music steps back while someone speaks.
+/// A picture the person hands to Claude, kept in the project; answers with its path from there.
+pub fn save_picture(app: &AppHandle, data: &str, kind: &str) -> Result<String, String> {
+    use base64::Engine;
+    if !matches!(kind, "png" | "jpg") || data.len() > 30_000_000 {
+        return Err("nur PNG oder JPG bis 20 MB".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;
+    let dir = lock(&editor(app).store).dir.clone();
+    let folder = dir.join(".vvps").join("bilder");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let name = format!("bild-{now}.{kind}");
+    std::fs::write(folder.join(&name), bytes).map_err(|e| e.to_string())?;
+    Ok(format!(".vvps/bilder/{name}"))
+}
+
 /// Listens for the beat of a file and keeps its grid with the project.
 pub fn detect_beats(app: &AppHandle, media: &str) -> Result<crate::model::Beats, String> {
     let found = lock(&editor(app).store).project.media(media).cloned().ok_or_else(|| format!("Medium {media} gibt es nicht"))?;

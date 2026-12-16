@@ -244,6 +244,11 @@ pub fn read_lut(app: AppHandle, name: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+pub async fn save_picture(app: AppHandle, data: String, kind: String) -> Result<String, String> {
+    editor::save_picture(&app, &data, &kind)
+}
+
+#[tauri::command]
 pub async fn pty_start(app: AppHandle, session: u32, cols: u16, rows: u16, auto_allow: bool) -> Result<(), String> {
     editor::start_terminal(&app, session, cols, rows, auto_allow)
 }

@@ -115,6 +115,7 @@ fn main() {
             api::import_lut,
             api::read_lut,
             api::pty_start,
+            api::save_picture,
             api::pty_write,
             api::pty_resize,
         ])

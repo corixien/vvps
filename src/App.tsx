@@ -11,7 +11,7 @@ import { effective, PRESETS, type Design } from "./engine/design";
 import { Player } from "./engine/player";
 import { renderGraphic, renderStill, renderVideo } from "./engine/render";
 import { TRANSITIONS } from "./engine/transitions";
-import { beatFrames, sourceTime } from "./engine/timeline";
+import { beatFrames, sourceTime, timecode } from "./engine/timeline";
 import { CLIP_COLORS } from "./labels";
 import { actionsFor, comboOf, useKeymap } from "./shortcuts";
 import { clipEnd, projectLength, type Clip, type EditorState, type ExportPlan, type ExportStatus, type Job, type Media, type Project, type Track } from "./types";
@@ -64,7 +64,9 @@ export function App() {
   const [showPanel, setShowPanel] = useStored("clipPanel", true);
   const [showClaude, setShowClaude] = useStored("claude", true);
   const [autoAllow, setAutoAllow] = useStored("autoAllow", false);
-  const [claudeWidth, setClaudeWidth] = useStored("claudeWidth", 380);
+  const [claudeWidth, setClaudeWidth] = useStored("claudeWidth", 440);
+  const [claudeWide, setClaudeWide] = useStored("claudeWide", false);
+  const [claudeLast, setClaudeLast] = useState<string | null>(null);
   const [timelineHeight, setTimelineHeight] = useStored("timelineHeight", 280);
   const [leftWidth, setLeftWidth] = useStored("leftWidth", 232);
   const [panelWidth, setPanelWidth] = useStored("panelWidth", 304);
@@ -201,6 +203,7 @@ export function App() {
     });
     on<string[]>("claude-did", (said) => {
       say(said.length > 1 ? `${said.at(-1)} (+${said.length - 1} weitere)` : (said[0] ?? ""));
+      setClaudeLast(said.at(-1) ?? null);
       setTimeout(() => (claudeActive.current = false), 300);
     });
     on<number>("seek", (seconds) => seek(seconds * (current.current?.project.fps ?? 30)));
@@ -834,7 +837,7 @@ export function App() {
   const showCurves = !!primary && curves.length > 0;
 
   return (
-    <div className={showClaude ? "app with-claude" : "app"} style={{ "--claude": `${claudeWidth}px` } as React.CSSProperties}>
+    <div className={showClaude ? "app with-claude" : "app"} style={{ "--claude": claudeWide ? "50vw" : `${claudeWidth}px` } as React.CSSProperties}>
       <header>
         <button type="button" className="bare logo" data-tip="Startseite: neue und letzte Projekte" aria-label="Startseite" onClick={() => setStart(true)}>
           <img src="/icon.svg" alt="" />
@@ -1151,10 +1154,32 @@ export function App() {
 
       <aside className="claude" hidden={!showClaude}>
         <div className="resize-claude" onPointerDown={(e) => {
-          const from = claudeWidth;
-          splitter(e, (dx) => setClaudeWidth(Math.max(300, Math.min(innerWidth * 0.55, from - dx))));
+          const from = claudeWide ? innerWidth * 0.5 : claudeWidth;
+          splitter(e, (dx) => {
+            setClaudeWide(false);
+            setClaudeWidth(Math.max(300, Math.min(innerWidth * 0.62, from - dx)));
+          });
         }} />
-        <Terminal key={state.file} autoAllow={autoAllow} />
+        <Terminal
+          key={state.file}
+          autoAllow={autoAllow}
+          last={claudeLast}
+          wide={claudeWide}
+          setWide={setClaudeWide}
+          selection={() => {
+            // Claude's tools count in seconds.
+            const at = (frames: number) => (frames / fps).toFixed(2).replace(".", ",");
+            const said = chosen.map(({ clip, track }) => {
+              const name = clip.label || project.media.find((m) => m.id === clip.media)?.name || clip.media;
+              return `Clip ${clip.id} „${name}“ (${track.id}, ${at(clip.start)}–${at(clipEnd(clip))} s)`;
+            });
+            if (project.markIn !== null || project.markOut !== null)
+              said.push(`den markierten Bereich ${at(project.markIn ?? 0)}–${at(project.markOut ?? length)} s`);
+            if (!said.length) setMessage("Nichts ausgewählt: erst Clips anklicken oder mit I und O einen Bereich markieren.");
+            return said.length ? `Bezogen auf ${said.join(", ")}:` : "";
+          }}
+          still={async () => ({ image: await renderStill(current.current!.project, frameRef.current / fps, 1280), at: timecode(frameRef.current, fps) })}
+        />
       </aside>
 
       {message && (

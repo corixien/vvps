@@ -254,7 +254,7 @@ input[type="range"]::-webkit-slider-thumb {
   padding: 0 8px 8px;
 }
 .app.with-claude {
-  grid-template-columns: minmax(0, 1fr) clamp(300px, var(--claude), 55vw);
+  grid-template-columns: minmax(0, 1fr) clamp(300px, var(--claude), 62vw);
   column-gap: 8px;
 }
 
@@ -283,8 +283,20 @@ progress:indeterminate { background: var(--blue); animation: pulse 1.2s var(--ea
 aside.claude { grid-area: claude; min-height: 0; min-width: 0; background: var(--terminal); border-radius: var(--radius); padding: 10px 6px 6px 10px; position: relative; }
 .resize-claude { position: absolute; top: 0; bottom: 0; left: -8px; width: 8px; cursor: ew-resize; border-radius: 4px; }
 .resize-claude:hover { background: var(--blue); opacity: 0.5; }
-.terminal { height: 100%; position: relative; }
-.terminal .screen { height: 100%; user-select: text; }
+.terminal { height: 100%; position: relative; display: flex; flex-direction: column; gap: 6px; }
+.terminal .screen { flex: 1; min-height: 0; user-select: text; }
+/* The panel is dark in both themes, so its bars bring their own colours. */
+.terminal .status, .terminal .quick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: #f3f6f9; padding-right: 4px; }
+.terminal .status > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal .status small { color: #aab4c2; margin-left: 6px; }
+.terminal .status i { width: 8px; height: 8px; border-radius: 50%; background: #5d6b7e; flex: none; }
+.terminal .status i.working { background: #5b8fce; animation: claude-pulse 1.2s ease-in-out infinite; }
+.terminal .status i.asking { background: #e8b04b; }
+.terminal .status i.idle { background: #5fb878; }
+.terminal button:not(.primary) { background: #202c3c; color: #f3f6f9; border-color: transparent; }
+.terminal button:not(.primary):hover { background: #2a3747; }
+.terminal .quick .grow { flex: 1; }
+@keyframes claude-pulse { 50% { opacity: 0.3; } }
 .terminal .xterm-viewport { background-color: var(--terminal) !important; overflow: hidden !important; }
 .restart { position: absolute; bottom: 14px; left: 50%; translate: -50% 0; }
 
