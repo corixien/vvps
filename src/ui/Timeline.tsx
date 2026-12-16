@@ -37,6 +37,8 @@ interface Props {
   /** Edges of clips, markers and the playhead pull things towards them. */
   snapOn: boolean;
   trackSize: TrackSize;
+  /** Picks a single clip, without the clips linked to it. */
+  selectOnly: (id: string) => void;
   /** Alt and the wheel: one size taller (1) or lower (-1). */
   stepTrackSize: (direction: 1 | -1) => void;
   pauses: Pauses | null;
@@ -52,6 +54,8 @@ interface Drag {
   mode: "move" | "start" | "end" | "fadeIn" | "fadeOut";
   /** Frames moved, or the new fade length. */
   delta: number;
+  /** The clip under the pointer: it alone may change the track. */
+  lead: string;
   track: string;
   /** The clips as they were when the drag began: the drag is drawn from these, so a state that arrives early cannot add the move twice. */
   from: Record<string, Pick<Clip, "start" | "duration" | "fadeIn" | "fadeOut">>;
@@ -183,8 +187,16 @@ export function Timeline(p: Props) {
       select(selected.includes(clip.id) ? selected.filter((id) => !members.includes(id)) : [...selected, ...members]);
       return;
     }
-    const ids = mode === "move" && selected.includes(clip.id) ? [...selected.filter((id) => id !== clip.id), clip.id] : [clip.id];
-    select(ids);
+    // Linked clips (a picture and its sound, or a group) act together; Alt takes this one alone.
+    const alone = e.altKey;
+    const all = project.tracks.flatMap((t) => t.clips);
+    const linked = clip.group && !alone ? all.filter((c) => c.group === clip.group) : [clip];
+    const edge = mode === "start" ? (c: Clip) => c.start === clip.start : mode === "end" ? (c: Clip) => clipEnd(c) === clipEnd(clip) : null;
+    const mates = mode === "move" ? linked : edge ? linked.filter(edge) : [clip];
+    const along = mode === "move" && !alone && selected.includes(clip.id) ? selected : [];
+    const ids = [...new Set([...along, ...mates.map((c) => c.id)])].filter((id) => id !== clip.id).concat(clip.id);
+    if (alone) p.selectOnly(clip.id);
+    else select(ids);
     if (track.locked) return;
     const moving = project.tracks.flatMap((t) => t.clips).filter((c) => ids.includes(c.id));
     const earliest = Math.min(...moving.map((c) => c.start));
@@ -206,7 +218,7 @@ export function Timeline(p: Props) {
           const atStart = snap(start, ids, m.altKey);
           const snapped = atStart !== start ? atStart : snap(start + clip.duration, ids, m.altKey) - clip.duration;
           moved = Math.max(-earliest, snapped - clip.start);
-          if (ids.length === 1) {
+          {
             const lane = document
               .elementsFromPoint(m.clientX, m.clientY)
               .find((el) => el instanceof HTMLElement && el.dataset.track && el.classList.contains("lane")) as HTMLElement | undefined;
@@ -223,30 +235,33 @@ export function Timeline(p: Props) {
           const base = mode === "fadeIn" ? clip.fadeIn + delta : clip.fadeOut - delta;
           moved = Math.min(clip.duration, Math.max(0, base));
         }
-        next = { ids, mode, delta: moved, track: to, from: Object.fromEntries(moving.map((c) => [c.id, { start: c.start, duration: c.duration, fadeIn: c.fadeIn, fadeOut: c.fadeOut }])) };
+        next = { ids, mode, delta: moved, track: to, lead: clip.id, from: Object.fromEntries(moving.map((c) => [c.id, { start: c.start, duration: c.duration, fadeIn: c.fadeIn, fadeOut: c.fadeOut }])) };
         setDrag(next);
       },
       () => {
         const done = next;
         if (!done) {
           // A plain click on one of several selected clips picks that one. The playhead stays where it is.
-          if (mode === "move" && ids.length > 1) select([clip.id]);
+          if (mode === "move" && along.length > 1) select([clip.id]);
           return;
         }
         const at = (f: number) => f / fps;
-        const command =
+        const commands =
           mode === "move"
             ? ids.length === 1
-              ? { cmd: "move", clip: clip.id, at: at(clip.start + done.delta), track: done.track }
-              : { cmd: "move_many", moves: moving.map((c) => ({ clip: c.id, at: at(c.start + done.delta) })) }
+              ? [{ cmd: "move", clip: clip.id, at: at(clip.start + done.delta), track: done.track }]
+              : [{ cmd: "move_many", moves: moving.map((c) => ({ clip: c.id, at: at(c.start + done.delta), ...(c.id === clip.id ? { track: done.track } : {}) })) }]
             : mode === "start"
               ? roll
-                ? { cmd: "roll", clip: clip.id, at: at(clip.start + done.delta) }
-                : { cmd: "trim", clip: clip.id, start: at(clip.start + done.delta), ripple }
+                ? moving
+                  // Linked clips roll along where they too have a neighbour at that cut.
+                  .filter((c) => c.id === clip.id || project.tracks.some((t) => t.clips.some((m) => m.id === c.id) && t.clips.some((m) => clipEnd(m) === c.start)))
+                  .map((c) => ({ cmd: "roll", clip: c.id, at: at(c.start + done.delta) }))
+                : moving.map((c) => ({ cmd: "trim", clip: c.id, start: at(c.start + done.delta), ripple }))
               : mode === "end"
-                ? { cmd: "trim", clip: clip.id, end: at(clipEnd(clip) + done.delta), ripple }
-                : { cmd: "set_clip", clip: clip.id, [mode === "fadeIn" ? "fade_in" : "fade_out"]: at(done.delta) };
-        void run(command).finally(() => setDrag(null));
+                ? moving.map((c) => ({ cmd: "trim", clip: c.id, end: at(clipEnd(c) + done.delta), ripple }))
+                : [{ cmd: "set_clip", clip: clip.id, [mode === "fadeIn" ? "fade_in" : "fade_out"]: at(done.delta) }];
+        void run(...commands).finally(() => setDrag(null));
       },
     );
   };
@@ -669,7 +684,7 @@ export function Timeline(p: Props) {
     }
     const { track } = row;
     const d = dragging;
-    const shownIn = (c: Clip, home: string) => (d?.mode === "move" && d.ids.length === 1 && d.ids[0] === c.id ? d.track : home);
+    const shownIn = (c: Clip, home: string) => (d?.mode === "move" && d.lead === c.id ? d.track : home);
     return (
       <div
         className={`lane ${track.kind}${track.locked ? " locked" : ""}`}

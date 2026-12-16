@@ -438,7 +438,32 @@ export function App() {
   const split = () => {
     const at = frameRef.current / fps;
     const hit = chosen.filter(({ clip }) => clip.start < frameRef.current && frameRef.current < clipEnd(clip));
-    void run(...(hit.length ? hit.map(({ clip }) => ({ cmd: "split", at, clip: clip.id })) : [{ cmd: "split", at }]));
+    void run(hit.length ? { cmd: "split", at, clips: hit.map(({ clip }) => clip.id) } : { cmd: "split", at });
+  };
+  /** Shortens to the playhead and closes the gap: the chosen clips there, or else the footage there (the lowest video track) with its linked sound. */
+  const trimHere = (side: "start" | "end") => {
+    const at = frameRef.current;
+    const under = (c: Clip) => c.start < at && at < clipEnd(c);
+    let hit = chosen.map(({ clip }) => clip).filter(under);
+    if (!hit.length) {
+      const free = (project?.tracks ?? []).filter((t) => !t.locked);
+      // Titles and logos lie above the footage, so the search starts at V1.
+      const lowest = (kind: Track["kind"]) => {
+        const tracks = free.filter((t) => t.kind === kind);
+        return (kind === "video" ? tracks.reverse() : tracks).flatMap((t) => t.clips).find(under);
+      };
+      const first = lowest("video") ?? lowest("audio");
+      hit = first ? free.flatMap((t) => t.clips).filter((c) => under(c) && (c.id === first.id || (!!first.group && c.group === first.group))) : [];
+    }
+    if (hit.length) void run(...hit.map((c) => ({ cmd: "trim", clip: c.id, [side]: at / fps, ripple: true })));
+  };
+  /** Takes the marked stretch out of all unlocked tracks. */
+  const cutMarked = (keepGap: boolean) => {
+    if (!project) return;
+    const { markIn, markOut } = project;
+    if (markIn === null && markOut === null) return setMessage("Erst einen Bereich markieren: I setzt den Anfang, O das Ende.");
+    const [from, to] = [markIn ?? 0, markOut ?? projectLength(project)];
+    void run({ cmd: "cut_range", from: from / fps, to: to / fps, keep_gap: keepGap }, { cmd: "set_range", clear: true });
   };
   const remove = (ripple: boolean) => {
     if (!chosen.length) return;
@@ -591,6 +616,10 @@ export function App() {
     split,
     delete: () => remove(false),
     rippleDelete: () => remove(true),
+    trimStart: () => trimHere("start"),
+    trimEnd: () => trimHere("end"),
+    extractRange: () => cutMarked(false),
+    liftRange: () => cutMarked(true),
     group,
     ungroup,
     detachAudio: () => primary && void run({ cmd: "detach_audio", clip: primary.clip.id }),
@@ -810,6 +839,11 @@ export function App() {
               { label: "Gruppe auflösen", keys: k("ungroup"), disabled: !chosen.some((c) => c.clip.group), run: ungroup },
               { label: "Löschen", keys: k("delete"), disabled: !chosen.length, run: () => remove(false) },
               { label: "Löschen und Lücke schließen", keys: k("rippleDelete"), disabled: !chosen.length, run: () => remove(true) },
+              "line",
+              { label: "Anfang bis hier kürzen und nachrücken", keys: k("trimStart"), run: () => trimHere("start") },
+              { label: "Ende bis hier kürzen und nachrücken", keys: k("trimEnd"), run: () => trimHere("end") },
+              { label: "Markierten Bereich herausschneiden", keys: k("extractRange"), disabled: project.markIn === null && project.markOut === null, run: () => cutMarked(false) },
+              { label: "Markierten Bereich leeren (Lücke bleibt)", keys: k("liftRange"), disabled: project.markIn === null && project.markOut === null, run: () => cutMarked(true) },
               "line",
               { label: "Anmerkung setzen …", keys: k("marker"), run: () => void marker() },
               { label: "Bereich aufheben", keys: k("clearRange"), disabled: project.markIn === null && project.markOut === null, run: () => void run({ cmd: "set_range", clear: true }) },
@@ -1051,6 +1085,7 @@ export function App() {
             playing={playing}
             selected={selected}
             select={selectIds}
+            selectOnly={(id) => setSelected([id])}
             touched={touched}
             labels={infos}
             zoom={zoom}

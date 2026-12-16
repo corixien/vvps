@@ -962,7 +962,7 @@ pub fn freeze_frame(app: &AppHandle, clip: &str, at: f64, seconds: f64) -> Resul
         let mut store = lock(&editor.store);
         store.change(|project| {
             if frame > found.start {
-                apply(project, Command::Split { at, clip: Some(found.id.clone()) })?;
+                apply(project, Command::Split { at, clip: Some(found.id.clone()), clips: None })?;
             }
             apply(
                 project,

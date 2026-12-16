@@ -88,6 +88,8 @@ pub enum Command {
     Split {
         at: f64,
         clip: Option<String>,
+        /// Several clips at once, so linked halves stay linked among themselves.
+        clips: Option<Vec<String>>,
     },
     Trim {
         clip: String,
@@ -118,6 +120,9 @@ pub enum Command {
     CutRange {
         from: f64,
         to: f64,
+        /// Leaves the hole instead of pulling the rest up.
+        #[serde(default)]
+        keep_gap: bool,
     },
     CloseGap {
         track: String,
@@ -498,6 +503,27 @@ fn split_at(project: &mut Project, track: usize, index: usize, at: u32) {
     clips.insert(index + 1, right);
 }
 
+/// After a cut at `at`: the parts of a group behind it become a group of their own, so that a
+/// linked picture and sound fall into two linked pairs.
+fn relink(project: &mut Project, at: u32) {
+    let mut behind: Vec<String> = Vec::new();
+    for clip in project.timeline.tracks.iter().flat_map(|t| &t.clips) {
+        let Some(group) = &clip.group else { continue };
+        let splits = project.timeline.tracks.iter().flat_map(|t| &t.clips).any(|other| other.group.as_ref() == Some(group) && other.start < at);
+        if clip.start >= at && splits && !behind.contains(group) {
+            behind.push(group.clone());
+        }
+    }
+    for old in behind {
+        let new = project.fresh_id("g");
+        for clip in project.timeline.tracks.iter_mut().flat_map(|t| &mut t.clips) {
+            if clip.start >= at && clip.group.as_ref() == Some(&old) {
+                clip.group = Some(new.clone());
+            }
+        }
+    }
+}
+
 /// Splits whatever clip of the track lies across `at`.
 fn split_track(project: &mut Project, track: usize, at: u32) {
     let found = project.timeline.tracks[track].clips.iter().position(|c| c.start < at && at < c.end());
@@ -833,10 +859,10 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             sort(track);
             Ok(said)
         }
-        Command::Split { at, clip } => {
+        Command::Split { at, clip, clips } => {
             let at = frames(at, fps)?;
-            let targets: Vec<String> = match clip {
-                Some(id) => vec![id],
+            let targets: Vec<String> = match clips.or_else(|| clip.map(|id| vec![id])) {
+                Some(ids) => ids,
                 None => project
                     .timeline
                     .tracks
@@ -858,6 +884,7 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
                 }
                 split_at(project, t, i, at);
             }
+            relink(project, at);
             Ok(format!("{} Clip(s) bei {:.2}s geteilt", targets.len(), secs(at)))
         }
         Command::Trim { clip, start, end, ripple } => {
@@ -1009,7 +1036,7 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             }
             Ok(format!("Eingefügt: {}", made.join(" ")))
         }
-        Command::CutRange { from, to } => {
+        Command::CutRange { from, to, keep_gap } => {
             let (from, to) = (frames(from, fps)?, frames(to, fps)?);
             if to <= from {
                 return Err("to muss größer als from sein".into());
@@ -1023,7 +1050,14 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
                 split_track(project, t, to);
                 let track = &mut project.timeline.tracks[t];
                 track.clips.retain(|c| c.end() <= from || c.start >= to);
-                shift_from(track, to, -length, None);
+                if !keep_gap {
+                    shift_from(track, to, -length, None);
+                }
+            }
+            // What lies behind the cut is linked among itself again, not with what lies before it.
+            relink(project, if keep_gap { to } else { from });
+            if keep_gap {
+                return Ok(format!("{:.2}s bis {:.2}s geleert", secs(from), secs(to)));
             }
             cut_annotations(project, from, to);
             Ok(format!("{:.2}s bis {:.2}s herausgeschnitten und Lücke geschlossen", secs(from), secs(to)))
@@ -1431,11 +1465,18 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
                 .cloned()
                 .collect();
             let id = sound.id.clone();
+            // Picture and sound stay linked: they are picked, moved and deleted together.
+            let link = match &source.group {
+                Some(group) => group.clone(),
+                None => project.fresh_id("g"),
+            };
+            sound.group = Some(link.clone());
             project.timeline.tracks[target].clips.push(sound);
             sort(&mut project.timeline.tracks[target]);
             // The track list may have grown, so look the clip up again.
             let (t, i) = find(project, &clip)?;
             let video = &mut project.timeline.tracks[t].clips[i];
+            video.group = Some(link);
             video.volume = 0.0;
             video.keys.remove("volume");
             Ok(format!("Ton von Clip {clip} liegt jetzt als Clip {id} auf einer eigenen Spur"))
@@ -1789,6 +1830,33 @@ mod tests {
 
     fn run(p: &mut Project, json: serde_json::Value) -> Result<String, String> {
         apply(p, serde_json::from_value(json).map_err(|e| e.to_string())?)
+    }
+
+    #[test]
+    fn detached_sound_stays_linked_and_falls_into_two_pairs_when_cut() {
+        let mut p = project();
+        run(&mut p, json!({"cmd":"add_clip","media":"v","at":0})).unwrap();
+        let video = p.timeline.tracks.iter().flat_map(|t| &t.clips).next().unwrap().id.clone();
+        run(&mut p, json!({"cmd":"detach_audio","clip":video})).unwrap();
+        let groups = |p: &Project| p.timeline.tracks.iter().flat_map(|t| &t.clips).map(|c| (c.start, c.group.clone().unwrap())).collect::<Vec<_>>();
+        let linked = groups(&p);
+        assert_eq!(linked.len(), 2);
+        assert_eq!(linked[0].1, linked[1].1);
+
+        let ids: Vec<String> = p.timeline.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id.clone()).collect();
+        run(&mut p, json!({"cmd":"split","at":4,"clips":ids})).unwrap();
+        let all = groups(&p);
+        let before: Vec<_> = all.iter().filter(|c| c.0 == 0).collect();
+        let after: Vec<_> = all.iter().filter(|c| c.0 > 0).collect();
+        assert_eq!((before.len(), after.len()), (2, 2));
+        assert_eq!(before[0].1, before[1].1);
+        assert_eq!(after[0].1, after[1].1);
+        assert_ne!(before[0].1, after[0].1);
+
+        run(&mut p, json!({"cmd":"cut_range","from":1,"to":2,"keep_gap":true})).unwrap();
+        assert_eq!(v1(&p).iter().map(|c| c.0).collect::<Vec<_>>(), vec![0, 60, 120]);
+        run(&mut p, json!({"cmd":"cut_range","from":1,"to":2})).unwrap();
+        assert_eq!(v1(&p).iter().map(|c| c.0).collect::<Vec<_>>(), vec![0, 30, 90]);
     }
 
     fn v1(p: &Project) -> Vec<(u32, u32, f64)> {
