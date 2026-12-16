@@ -47,6 +47,8 @@ pub struct Job {
     pub what: String,
     pub progress: f64,
     pub message: String,
+    #[serde(skip)]
+    pub started: Option<std::time::Instant>,
 }
 
 type FrameReply = mpsc::Sender<Result<Vec<u8>, String>>;
@@ -684,7 +686,7 @@ fn start_job(app: &AppHandle, what: &str, work: impl FnOnce(&AppHandle) -> Resul
         if job.state == "running" {
             return Err("es läuft schon eine Spracherkennung oder ein Download".into());
         }
-        *job = Job { state: "running".into(), what: what.into(), ..Job::default() };
+        *job = Job { state: "running".into(), what: what.into(), started: Some(std::time::Instant::now()), ..Job::default() };
     }
     set_job(app, |_| {});
     let app = app.clone();
@@ -823,14 +825,30 @@ fn silent_ranges(project: &Project, track: &str, min: f64, threshold: Option<f64
     Ok(ranges)
 }
 
+/// A pause at the very start or end takes the little rest beside it along, instead of leaving a stub of a clip.
+fn whole_edges(mut r: Range, pad: f64, end: f64) -> Range {
+    if r.from <= pad + STUB {
+        r.from = 0.0;
+    }
+    if end - r.to <= pad + STUB {
+        r.to = end;
+    }
+    r
+}
+
+/// Leftovers shorter than this are not worth a clip of their own, in seconds.
+const STUB: f64 = 0.3;
+
 /// Pauses worth cutting: `pad` seconds of quiet stay on both sides.
 pub fn find_pauses(app: &AppHandle, track: &str, min: f64, pad: f64, threshold: Option<f64>) -> Result<Vec<Range>, String> {
     let project = lock(&editor(app).store).project.clone();
     let min = min.clamp(0.1, 10.0);
     let pad = pad.clamp(0.0, 2.0);
+    let fps = project.timeline.fps as f64;
+    let end = project.timeline.tracks.iter().find(|t| t.id == track).map_or(0.0, |t| t.clips.iter().map(|c| c.end()).max().unwrap_or(0) as f64 / fps);
     Ok(silent_ranges(&project, track, min, threshold)?
         .into_iter()
-        .map(|r| Range { from: r.from + pad, to: r.to - pad })
+        .map(|r| whole_edges(Range { from: r.from + pad, to: r.to - pad }, pad, end))
         .filter(|r| r.to - r.from >= 0.1)
         .collect())
 }
@@ -845,7 +863,8 @@ pub fn duck(app: &AppHandle, music: &str, voice: &str, level: f64) -> Result<Str
     let quiet = silent_ranges(&project, voice, 0.5, None)?;
     // Speech is what remains of the voice clips when the silences are taken out.
     let mut speech: Vec<Range> = Vec::new();
-    for clip in &voices.clips {
+    // A clip whose sound is turned off (say, after putting the sound on its own track) says nothing.
+    for clip in voices.clips.iter().filter(|c| c.volume > 0.0 || c.keys.contains_key("volume")) {
         let (mut at, end) = (secs(clip.start), secs(clip.end()));
         let begin = at;
         for q in quiet.iter().filter(|q| q.to > begin && q.from < end) {
@@ -877,7 +896,14 @@ pub fn duck(app: &AppHandle, music: &str, voice: &str, level: f64) -> Result<Str
                 keys.push(((t - start).clamp(0.0, end - start), v));
             }
         }
-        keys.dedup_by(|b, a| (a.0 - b.0).abs() < 1e-3);
+        // Two keys at the same moment (speech right at the edge of the clip): the quieter one wins.
+        keys.dedup_by(|next, kept| {
+            let same = (kept.0 - next.0).abs() < 1e-3;
+            if same {
+                kept.1 = kept.1.min(next.1);
+            }
+            same
+        });
         if !keys.is_empty() {
             commands.push(json!({
                 "cmd": "set_keys", "clip": clip.id, "prop": "volume",
@@ -1191,4 +1217,19 @@ pub fn default_voice_track(project: &Project) -> Option<String> {
         .chain(tracks.iter().filter(|t| t.kind == TrackKind::Audio))
         .find(|t| !t.muted && t.clips.iter().any(|c| c.volume > 0.0 && has_sound(&c.media)))
         .map(|t| t.id.clone())
+}
+
+#[cfg(test)]
+mod pause_tests {
+    use super::*;
+
+    #[test]
+    fn a_pause_at_the_edge_takes_the_rest_along() {
+        let at_end = whole_edges(Range { from: 18.0, to: 19.8 }, 0.12, 20.0);
+        assert_eq!((at_end.from, at_end.to), (18.0, 20.0));
+        let at_start = whole_edges(Range { from: 0.12, to: 2.0 }, 0.12, 20.0);
+        assert_eq!((at_start.from, at_start.to), (0.0, 2.0));
+        let inside = whole_edges(Range { from: 5.0, to: 6.0 }, 0.12, 20.0);
+        assert_eq!((inside.from, inside.to), (5.0, 6.0));
+    }
 }

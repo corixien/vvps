@@ -88,7 +88,7 @@ export const ALIASES: Record<string, string> = {
   redo: "wiederholen vorwaerts",
   zoomIn: "zoomen lupe vergroessern breiter reinzoomen",
   zoomOut: "zoomen lupe verkleinern schmaler rauszoomen",
-  zoomFit: "alles zeigen sichtbar passen",
+  zoomFit: "zoomen alles zeigen sichtbar passen",
   trackSize: "hoehe spuren groesse zoomen",
   duplicate: "kopie klonen",
   detachAudio: "ton trennen audio abloesen",

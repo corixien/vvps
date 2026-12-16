@@ -63,7 +63,7 @@ export type TrackSize = "s" | "m" | "l";
 /** Height of a video and an audio track in pixels. */
 export const TRACK_HEIGHTS: Record<TrackSize, [number, number]> = { s: [46, 34], m: [70, 52], l: [108, 84] };
 
-const SNAP_PX = 8;
+export const SNAP_PX = 8;
 
 /** A colour for a group id, the same one every time. */
 const groupColor = (id: string) => {
@@ -342,7 +342,8 @@ export function Timeline(p: Props) {
   for (let i = Math.floor(scroll / step); i * step <= scroll + width / zoom; i++) ticks.push(i * step);
   const tickLabel = (s: number) => {
     const code = timecode(Math.round(s * fps), fps);
-    return step < 0.5 ? code.slice(3) : code.slice(s >= 3600 ? 0 : 3, 8);
+    // Below a second the frames are needed, or neighbouring marks read the same.
+    return step < 1 ? code.slice(3) : code.slice(s >= 3600 ? 0 : 3, 8);
   };
 
   const points = rulerDrag?.range ?? [project.markIn, project.markOut];
@@ -601,7 +602,7 @@ export function Timeline(p: Props) {
     };
     const sound = t.kind === "audio" || project.media.some((m) => m.hasAudio && t.clips.some((c) => c.media === m.id));
     return (
-      <div className="head" style={style} key={t.id} onContextMenu={(e) => contextMenu(e, p.trackItems(t))}>
+      <div className={row.height < 66 ? "head low" : "head"} style={style} key={t.id} onContextMenu={(e) => contextMenu(e, p.trackItems(t))}>
         <div className="head-row">
           <span className="track-name" data-tip={`${t.id} · Doppelklick: benennen`} onDoubleClick={() => void rename()}>
             {t.name || t.id}
@@ -634,7 +635,8 @@ export function Timeline(p: Props) {
   };
 
   const lane = (row: Row) => {
-    const style = { height: row.height };
+    // The lanes are shifted left while scrolled: they have to be that much wider to reach the right edge.
+    const style = { height: row.height, marginRight: -viewLeft };
     if (row.kind === "captions") {
       return (
         <div className="lane captions" style={style} key="captions" onPointerDown={laneDown}>

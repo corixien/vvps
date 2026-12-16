@@ -230,6 +230,13 @@
         }
         lines = s.split("\n");
       } else {
+        // A single word that is wider than its place makes the text smaller instead of running out of the picture.
+        const widest = Math.max(...s.split(/\s+/).filter(Boolean).map((word) => ctx.measureText(word).width), 0);
+        if (limit > 0 && widest > limit) {
+          size = (size * limit) / widest;
+          ctx.font = fontOf(tk, el, size, weight);
+          ctx.letterSpacing = `${el.spacing || 0}px`;
+        }
         lines = wrapLines(ctx, s, limit);
       }
       const longest = Math.max(...lines.map((l) => ctx.measureText(l).width), 0);

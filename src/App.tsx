@@ -30,7 +30,7 @@ import { Preview, previewSize, type Quality } from "./ui/Preview";
 import { ShortcutsDialog } from "./ui/ShortcutsDialog";
 import { StartPage } from "./ui/StartPage";
 import { Terminal } from "./ui/Terminal";
-import { Timeline, type Pauses, type TrackSize } from "./ui/Timeline";
+import { SNAP_PX, Timeline, type Pauses, type TrackSize } from "./ui/Timeline";
 import { Toolbar } from "./ui/Toolbar";
 import { MAX_ZOOM, MIN_ZOOM } from "./ui/ZoomBar";
 
@@ -474,6 +474,21 @@ export function App() {
       if (ids.length) setSelected(ids.slice(0, 1));
     });
 
+  /** Where a dropped file starts, in seconds: with the magnet on, its start or end clings to what is near. */
+  const dropTime = (media: Media, at: number, magnet: boolean) => {
+    const now = current.current?.project;
+    if (!magnet || !now) return at;
+    const points = [0, frame, ...now.markers.map((m) => m.at), ...now.tracks.flatMap((t) => t.clips.flatMap((c) => [c.start, clipEnd(c)]))].map((f) => f / now.fps);
+    let best = at;
+    let distance = SNAP_PX / zoom;
+    for (const point of points) {
+      for (const start of media.duration > 0 ? [point, point - media.duration] : [point]) {
+        if (start >= 0 && Math.abs(start - at) < distance) [best, distance] = [start, Math.abs(start - at)];
+      }
+    }
+    return best;
+  };
+
   // Dragging from the media list onto a track.
   const startDrag = (media: Media, e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -490,7 +505,7 @@ export function App() {
         const lane = document.elementFromPoint(u.clientX, u.clientY)?.closest<HTMLElement>(".lane[data-track]");
         if (!moved || !lane) return;
         const x = u.clientX - lane.getBoundingClientRect().left;
-        addMedia(media, Math.max(0, x / zoom), lane.dataset.track);
+        addMedia(media, dropTime(media, Math.max(0, x / zoom), snapOn && !u.altKey), lane.dataset.track);
       },
     );
   };
@@ -872,7 +887,7 @@ export function App() {
         </button>
       </header>
 
-      <div className="work" style={{ gridTemplateRows: `minmax(0, 1fr) ${timelineHeight}px` }}>
+      <div className="work" style={{ gridTemplateRows: `minmax(300px, 1fr) minmax(0, ${timelineHeight}px)` }}>
         <div
           className="upper"
           style={{ gridTemplateColumns: [showLeft && `${leftWidth}px`, "minmax(0, 1fr)", panel && `${panelWidth}px`].filter(Boolean).join(" ") }}

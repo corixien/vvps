@@ -93,3 +93,11 @@ Mit dem Nutzer abgestimmt:
 - Im Vorschaubild gewinnt der oberste Clip an der Klickstelle, auch gegenüber dem gewählten (z. B. Hintergrund unter einer Form).
 - Tastenkürzel-Suche unscharf (`src/fuzzy.ts`: Umlaute, Tippfehler, Wortteile, Aliase); Mausgesten mit Taste stehen in `GESTURES` und im Dialog. Alt+Mausrad ändert die Spurgröße.
 - Nach dem Loslassen eines Zugs bleibt der Entwurf stehen, bis der neue Stand im Fenster ist (`run` wartet auf `state`); Züge werden vom Anfangswert aus gezeichnet. Kein Zurückspringen mehr.
+
+## Testrunde mit fünf Testern (16.12.2026)
+
+Berichte in `docs/reviews/`. Behoben: lange Menüs ragten aus dem Fenster, Vorschau 0 px bei kleinem
+Fenster, Ducking ab Clip-Anfang, Stummel nach „Pausen schneiden“, lange Titelwörter abgeschnitten,
+kein Einrasten beim Ablegen aus der Medienliste, Spurhintergründe und Lineal beim Zoomen,
+Lautstärkeregler unter dem Höhen-Griff, `add_clip` in Claudes Anleitung als Werkzeug beschrieben.
+Wünsche aus den Berichten sind noch zu entscheiden.

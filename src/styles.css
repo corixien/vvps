@@ -421,6 +421,9 @@ button.prop-label.on { color: var(--accent); font-weight: 600; }
 .playhead-cap { position: absolute; bottom: 0; width: 12px; height: 9px; translate: -50% 0; border-radius: 3px 3px 6px 6px; background: var(--accent); pointer-events: none; }
 .head { position: relative; container-type: inline-size; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 0 4px 0 10px; min-width: 0; }
 .head-row { display: flex; align-items: center; gap: 1px; min-width: 0; }
+/* A low track keeps name and buttons in one line, so the volume slider stays clear of the grips. */
+.head.low .head-row { flex-wrap: nowrap; }
+.head.low .head-row .track-name { flex-basis: 0; }
 .head-buttons { display: inline-flex; align-items: center; flex: none; }
 /* Both grips hug the seam between two tracks, so only one line shows there: the upper half of the seam belongs to the track above, the lower half to the one below. */
 .head-grip { position: absolute; left: 0; right: 0; height: 4px; z-index: 3; cursor: ns-resize; }

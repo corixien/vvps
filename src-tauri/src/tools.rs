@@ -122,7 +122,13 @@ fn wait_for_job(app: &AppHandle, seconds: u64) -> editor::Job {
 fn transcript(app: &AppHandle) -> String {
     let job = editor::job(app);
     if job.state == "running" && job.what == "transcribe" {
-        return format!("Spracherkennung läuft: {:.0} % ({}). Gleich noch einmal get_transcript.", job.progress * 100.0, job.message);
+        let seconds = job.started.map_or(0, |s| s.elapsed().as_secs());
+        return format!(
+            "Spracherkennung läuft seit {seconds} s: {:.0} % ({}). Bei kurzen Aufnahmen meldet Whisper erst am Ende einen Fortschritt; \
+             mach inzwischen etwas, das keine Zeiten braucht, und rufe später noch einmal get_transcript auf.",
+            job.progress * 100.0,
+            job.message
+        );
     }
     let lines: Vec<String> = captions::shown(&lock(&editor(app).store).project)
         .iter()

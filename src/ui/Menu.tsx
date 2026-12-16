@@ -59,7 +59,8 @@ export function Floating({
   const arrange = useCallback(() => {
     const el = root.current;
     if (!el) return;
-    el.style.maxHeight = "";
+    // The full height of the content, also while the panel is already limited. The limit must not be
+    // taken off here: React would not put an unchanged one back, and a long menu would hang out of the window.
     const height = el.scrollHeight + 2;
     const width = el.offsetWidth;
     const below = innerHeight - anchor.bottom - 14;

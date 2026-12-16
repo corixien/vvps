@@ -10,6 +10,8 @@ deiner Änderungen sofort in Vorschau und Timeline und kann selbst eingreifen.
   bevor du weiterschneidest.
 - Sieh dir unbekanntes Material mit `view_media` an, bevor du es benutzt.
 - Fasse zusammengehörige Schritte in einem `edit`-Aufruf zusammen: ein Rückgängig-Schritt.
+- `add_clip`, `set_clip`, `set_keys`, `add_effect` und die anderen Schnittbefehle sind keine eigenen
+  Werkzeuge, sondern Einträge in `edit`: `edit {commands: [{cmd: "add_clip", media: "v1"}]}`.
 - Kontrolliere Übergänge und Bildaufbau mit `view_frames`.
 - „Das hier“ meint den ausgewählten Clip oder die Abspielposition aus `get_project`.
 - Titel, Bauchbinden und Erklärgrafiken: `list_graphics`, dann `add_clip` mit `media: "g:…"` und
