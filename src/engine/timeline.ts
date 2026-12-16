@@ -1,8 +1,8 @@
 /** Which clips are seen and heard at a moment. Pure, shared by preview and export. */
-import { clipEnd, type Blend, type Clip, type Media, type Project, type Track } from "../types";
+import { clipEnd, type Blend, type Clip, type Media, type Project, type Track, type Beats } from "../types";
 import type { Look } from "./compositor";
 import { effectInfo, hasPicture, toFx, type Fx } from "./effects";
-import { propAt, sourceSpan, valueAt } from "./keyframes";
+import { propAt, sourceSpan, valueAt, frameOfSource } from "./keyframes";
 
 export interface View {
   clip: Clip;
@@ -29,6 +29,19 @@ export interface Sound {
 }
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+
+/** Where the beats of a clip's sound lie on the timeline, in frames, with their number in the grid. */
+export function beatFrames(clip: Clip, beats: Beats, fps: number): { frame: number; beat: number }[] {
+  const step = 60 / beats.bpm;
+  const span = sourceSpan(clip, clip.duration, fps);
+  const out: { frame: number; beat: number }[] = [];
+  for (let beat = Math.max(0, Math.ceil((clip.offset - beats.first) / step - 1e-6)); ; beat++) {
+    const used = beats.first + beat * step - clip.offset;
+    if (used > span) return out;
+    const frame = frameOfSource(clip, Math.max(0, used), fps);
+    if (frame < clip.duration) out.push({ frame: clip.start + frame, beat });
+  }
+}
 
 export function sourceTime(clip: Clip, media: Media, frame: number, fps: number): number {
   if (media.kind === "image") return 0;

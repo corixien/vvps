@@ -11,6 +11,7 @@ import { effective, PRESETS, type Design } from "./engine/design";
 import { Player } from "./engine/player";
 import { renderGraphic, renderStill, renderVideo } from "./engine/render";
 import { TRANSITIONS } from "./engine/transitions";
+import { beatFrames, sourceTime } from "./engine/timeline";
 import { CLIP_COLORS } from "./labels";
 import { actionsFor, comboOf, useKeymap } from "./shortcuts";
 import { clipEnd, projectLength, type Clip, type EditorState, type ExportPlan, type ExportStatus, type Job, type Media, type Project, type Track } from "./types";
@@ -533,7 +534,11 @@ export function App() {
   const dropTime = (media: Media, at: number, magnet: boolean) => {
     const now = current.current?.project;
     if (!magnet || !now) return at;
-    const points = [0, frame, ...now.markers.map((m) => m.at), ...now.tracks.flatMap((t) => t.clips.flatMap((c) => [c.start, clipEnd(c)]))].map((f) => f / now.fps);
+    const beats = now.tracks.flatMap((t) => t.clips.flatMap((c) => {
+      const grid = now.beats?.[c.media];
+      return grid ? beatFrames(c, grid, now.fps).map((b) => b.frame) : [];
+    }));
+    const points = [0, frame, ...beats, ...now.markers.map((m) => m.at), ...now.tracks.flatMap((t) => t.clips.flatMap((c) => [c.start, clipEnd(c)]))].map((f) => f / now.fps);
     let best = at;
     let distance = SNAP_PX / zoom;
     for (const point of points) {
@@ -688,6 +693,31 @@ export function App() {
 
   /** The clip and, if it is part of the selection, everything selected. */
   const labelTargets = (clip: Clip) => (selected.includes(clip.id) ? selected : [clip.id]);
+  const findBeats = async (media: string) => {
+    setMessage("Höre den Takt heraus …");
+    const found = await call("detect_beats", { media });
+    if (found !== undefined) setMessage("");
+  };
+  const beatItems = (clip: Clip, media: Media | undefined): Item[] => {
+    if (!media?.hasAudio) return [];
+    const grid = project.beats?.[media.id];
+    const set = (change: Record<string, unknown>) => void run({ cmd: "set_beats", media: media.id, ...change });
+    const under = clip.start <= frame && frame < clipEnd(clip);
+    return [
+      "line",
+      { heading: grid ? `Takt: ${String(grid.bpm).replace(".", ",")} BPM` : "Takt" },
+      { label: grid ? "Takt neu erkennen" : "Takt erkennen", run: () => void findBeats(media.id) },
+      ...(grid
+        ? ([
+            { label: "Ein Schlag liegt an der Abspielposition", disabled: !under, run: () => set({ first: sourceTime(clip, media, frame, project.fps) }) },
+            { label: "Tempo halbieren", run: () => set({ bpm: grid.bpm / 2 }) },
+            { label: "Tempo verdoppeln", run: () => set({ bpm: grid.bpm * 2 }) },
+            { label: "Takt entfernen", run: () => set({ remove: true }) },
+          ] satisfies Item[])
+        : []),
+    ];
+  };
+
   const clipItems = (clip: Clip, track: Track, at: number): Item[] => {
     const media = project.media.find((m) => m.id === clip.media);
     const within = clip.start < at && at < clipEnd(clip);
@@ -704,6 +734,7 @@ export function App() {
       { label: "Gruppe auflösen", keys: k("ungroup"), disabled: !clip.group, run: ungroup },
       { label: "Löschen", keys: k("delete"), danger: true, run: () => remove(false) },
       { label: "Löschen und Lücke schließen", keys: k("rippleDelete"), danger: true, run: () => remove(true) },
+      ...beatItems(clip, media),
       "line",
       { heading: "Farbe" },
       ...CLIP_COLORS.map((c): Item => ({ label: c.name, color: c.hex, checked: clip.color === c.hex, run: () => void run({ cmd: "set_label", clips: labelTargets(clip), color: c.hex }) })),

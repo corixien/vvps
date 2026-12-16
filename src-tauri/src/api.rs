@@ -204,6 +204,11 @@ pub async fn duck(app: AppHandle, music: String, voice: Vec<String>, level: f64)
 }
 
 #[tauri::command]
+pub async fn detect_beats(app: AppHandle, media: String) -> Result<Value, String> {
+    editor::detect_beats(&app, &media).map(|beats| json!(beats))
+}
+
+#[tauri::command]
 pub fn cancel_transcribe() {
     crate::speech::cancel();
 }

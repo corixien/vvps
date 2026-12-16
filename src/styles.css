@@ -465,6 +465,8 @@ button.prop-label.on { color: var(--accent); font-weight: 600; }
 .timeline.blade .clip { cursor: crosshair; }
 @keyframes appear { from { opacity: 0; scale: 0.94; } }
 .clip.audio { background: var(--clip-audio); }
+.clip .beat { position: absolute; bottom: 0; width: 1px; height: 7px; background: var(--text); opacity: 0.55; pointer-events: none; }
+.clip .beat.bar { height: 13px; opacity: 0.9; }
 .clip.graphic { background: var(--blue); color: #0f1620; }
 .clip.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .clip.dragging { transition: none; opacity: 0.85; cursor: grabbing; z-index: 2; }

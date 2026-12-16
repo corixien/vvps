@@ -855,6 +855,17 @@ pub fn find_pauses(app: &AppHandle, track: &str, min: f64, pad: f64, threshold: 
 }
 
 /// Writes volume keyframes so the music steps back while someone speaks.
+/// Listens for the beat of a file and keeps its grid with the project.
+pub fn detect_beats(app: &AppHandle, media: &str) -> Result<crate::model::Beats, String> {
+    let found = lock(&editor(app).store).project.media(media).cloned().ok_or_else(|| format!("Medium {media} gibt es nicht"))?;
+    if !found.has_audio {
+        return Err(format!("{} hat keinen Ton", found.name));
+    }
+    let beats = crate::beats::detect(Path::new(&found.path))?;
+    run(app, vec![json!({"cmd": "set_beats", "media": media, "bpm": beats.bpm, "first": beats.first})])?;
+    Ok(beats)
+}
+
 pub fn duck(app: &AppHandle, music: &str, voices: &[String], level: f64) -> Result<String, String> {
     let editor = editor(app);
     let project = lock(&editor.store).project.clone();

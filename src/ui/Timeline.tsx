@@ -1,8 +1,8 @@
 /** Ruler, tracks with their clips, subtitle and curve rows, playhead and zoom bar. */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { run } from "../core";
 import { shownCaptions, type Shown } from "../engine/captions";
-import { timecode } from "../engine/timeline";
+import { beatFrames, timecode } from "../engine/timeline";
 import { transitionSpans, type TransitionSpan } from "../engine/timeline";
 import { byId, TRANSITIONS } from "../engine/transitions";
 import { clipEnd, projectLength, type Clip, type Project, type Track } from "../types";
@@ -150,13 +150,23 @@ export function Timeline(p: Props) {
     [zoom, scroll, fps],
   );
 
-  /** Nearest edge, marker or playhead within a few pixels. */
+  /** The beats of every music clip, as places to snap to. */
+  const beats = useMemo(() => {
+    const out = new Map<string, { frame: number }[]>();
+    for (const clip of project.tracks.flatMap((t) => t.clips)) {
+      const grid = project.beats?.[clip.media];
+      if (grid) out.set(clip.id, beatFrames(clip, grid, project.fps));
+    }
+    return out;
+  }, [project.tracks, project.beats, project.fps]);
+  /** Nearest edge, beat, marker or playhead within a few pixels. */
   const snap = (value: number, except: string[], off = false) => {
     if (!p.snapOn !== off) return value;
     const points = [
       0,
       frame,
       ...project.markers.map((m) => m.at),
+      ...[...beats].flatMap(([id, list]) => (except.includes(id) ? [] : list.map((b) => b.frame))),
       ...project.tracks.flatMap((t) => t.clips.filter((c) => !except.includes(c.id)).flatMap((c) => [c.start, clipEnd(c)])),
     ];
     let best = value;
@@ -727,6 +737,7 @@ export function Timeline(p: Props) {
               media,
               title: clip.label || (media?.name === "form" ? (p.labels[clip.media]?.name ?? "Form") : String(text ?? p.labels[clip.media]?.name ?? media?.name ?? clip.media)),
               color: clip.color,
+              grid: project.beats?.[clip.media],
               fps,
               left,
               width: w,

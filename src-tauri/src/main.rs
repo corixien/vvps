@@ -3,6 +3,7 @@
 mod anim;
 mod api;
 mod audio;
+mod beats;
 mod captions;
 mod commands;
 mod describe;
@@ -106,6 +107,7 @@ fn main() {
             api::find_pauses,
             api::duck,
             api::cancel_transcribe,
+            api::detect_beats,
             api::freeze_frame,
             api::reverse_clip,
             api::relink_media,

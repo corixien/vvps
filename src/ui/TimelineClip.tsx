@@ -1,8 +1,9 @@
 /** One clip on the timeline: thumbnails, waveform, fades and keyframes. */
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { sourceSpan, valueAt } from "../engine/keyframes";
-import type { Clip, Media, Track } from "../types";
+import { beatFrames } from "../engine/timeline";
+import type { Beats, Clip, Media, Track } from "../types";
 
 const peakFiles = new Map<string, Promise<Uint8Array>>();
 
@@ -228,6 +229,8 @@ export interface ClipViewProps {
   group?: string;
   /** The colour chosen for the clip. */
   color?: string | null;
+  /** The beat grid of the clip's music, drawn as thin marks. */
+  grid?: Beats;
   onDown: (e: React.PointerEvent, mode: "move" | "start" | "end" | "fadeIn" | "fadeOut") => void;
   onMenu: (e: React.MouseEvent) => void;
   onKey: (frame: number) => void;
@@ -246,6 +249,10 @@ export const ClipView = memo(function ClipView(p: ClipViewProps) {
   const keyTimes = [...new Set(Object.values(clip.keys).flatMap((keys) => keys.map((k) => k.t)))];
   const fade = (frames: number) => (frames / clip.duration) * width;
   const effects = clip.effects.filter((e) => e.on).length;
+  const beats = useMemo(() => (p.grid ? beatFrames(clip, p.grid, fps) : []), [clip, p.grid, fps]);
+  // Pixels between two beats; zoomed far out only the first of each bar is left.
+  const apart = p.grid ? (((60 / p.grid.bpm) * fps) / (clip.speed * clip.duration)) * width : 0;
+  const every = apart >= 5 ? 1 : apart * 4 >= 5 ? 4 : 0;
 
   return (
     <div
@@ -265,6 +272,12 @@ export const ClipView = memo(function ClipView(p: ClipViewProps) {
           {clip.fadeOut > 0 && <path d={`M${width} 0H${width - fade(clip.fadeOut)}L${width} 10Z`} />}
         </svg>
       )}
+      {every > 0 &&
+        beats.map(({ frame, beat }) => {
+          const x = fade(frame - clip.start);
+          if (beat % every || x < visible.from || x > visible.to) return null;
+          return <span key={beat} className={beat % 4 ? "beat" : "beat bar"} style={{ left: x }} />;
+        })}
       <span className="title">{p.title}</span>
       {(clip.speed !== 1 || clip.keys.speed) && <span className="badge">{clip.keys.speed ? "Rampe" : `${String(clip.speed).replace(".", ",")}×`}</span>}
       {effects > 0 && <span className="badge">fx {effects}</span>}

@@ -118,6 +118,9 @@ pub fn describe(project: &Project) -> Value {
             "id": m.id, "at": secs(m.at), "text": m.text, "done": m.done,
         })).collect::<Vec<_>>(),
     });
+    if !tl.beats.is_empty() {
+        out["beats"] = json!(tl.beats);
+    }
     if tl.mark_in.is_some() || tl.mark_out.is_some() {
         out["range"] = json!({"in": tl.mark_in.map(&secs), "out": tl.mark_out.map(&secs)});
     }

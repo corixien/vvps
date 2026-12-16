@@ -311,6 +311,25 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             let status = editor::export_status(app);
             text(serde_json::to_string(&status).map_err(|e| e.to_string())?)
         }
+        "detect_beats" => {
+            let project = lock(&editor_state.store).project.clone();
+            let clips = || project.timeline.tracks.iter().flat_map(|t| &t.clips);
+            let media = match (args["media"].as_str(), args["clip"].as_str()) {
+                (Some(media), _) => media.to_string(),
+                (None, Some(clip)) => clips().find(|c| c.id == clip).ok_or_else(|| format!("Clip {clip} gibt es nicht"))?.media.clone(),
+                _ => return Err("clip oder media angeben".into()),
+            };
+            start();
+            let beats = editor::detect_beats(app, &media)?;
+            let _ = app.emit("claude-did", vec!["Takt erkannt".to_string()]);
+            let fps = project.timeline.fps;
+            let mut said = format!("{} BPM (ein Schlag alle {:.3}s), erster Schlag bei {:.3}s der Quelle.", beats.bpm, 60.0 / beats.bpm, beats.first);
+            for clip in clips().filter(|c| c.media == media) {
+                let times: Vec<String> = clip.beat_frames(&beats, fps).iter().take(256).map(|&f| format!("{:.2}", f64::from(f) / f64::from(fps))).collect();
+                said.push_str(&format!("\nSchläge in Clip {} auf der Timeline (s): {}", clip.id, times.join(" ")));
+            }
+            text(said)
+        }
         "cancel_transcribe" => {
             crate::speech::cancel();
             text("Spracherkennung abgebrochen".into())

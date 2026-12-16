@@ -129,6 +129,11 @@ export interface CaptionStyle {
   visible: boolean;
 }
 
+export interface Beats {
+  bpm: number;
+  first: number;
+}
+
 export interface Project {
   name: string;
   width: number;
@@ -136,6 +141,8 @@ export interface Project {
   fps: number;
   tracks: Track[];
   markers: Marker[];
+  /** Beat grids by media id, in seconds of the source. */
+  beats?: Record<string, Beats>;
   captions: Caption[];
   captionStyle: CaptionStyle;
   markIn: number | null;

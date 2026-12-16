@@ -220,6 +220,25 @@ impl Clip {
         (0..local).map(|f| self.speed_at(f as f64 + 0.5)).sum::<f64>() / fps as f64
     }
 
+    /// Where the beats of this clip's sound lie on the timeline, in frames.
+    pub fn beat_frames(&self, beats: &Beats, fps: u32) -> Vec<u32> {
+        let step = 60.0 / beats.bpm;
+        let span = self.source_span(self.duration, fps);
+        let mut beat = ((self.offset - beats.first) / step - 1e-6).ceil().max(0.0);
+        let mut frames = Vec::new();
+        loop {
+            let used = beats.first + beat * step - self.offset;
+            if used > span {
+                return frames;
+            }
+            let frame = self.frame_of_source(used.max(0.0), fps);
+            if frame < self.duration {
+                frames.push(self.start + frame);
+            }
+            beat += 1.0;
+        }
+    }
+
     /// The frame (from the clip start) at which `seconds` of source are used up.
     pub fn frame_of_source(&self, seconds: f64, fps: u32) -> u32 {
         if self.keys_of("speed").is_empty() {
@@ -290,6 +309,14 @@ impl Track {
     }
 }
 
+/// The beat of a piece of music, in seconds of the source file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Beats {
+    pub bpm: f64,
+    /// Where the first beat lies, within the first beat length.
+    pub first: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Marker {
     pub id: String,
@@ -351,6 +378,9 @@ pub struct Timeline {
     pub fps: u32,
     pub tracks: Vec<Track>,
     pub markers: Vec<Marker>,
+    /// Beat grids by media id.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub beats: std::collections::BTreeMap<String, Beats>,
     #[serde(default)]
     pub captions: Vec<Caption>,
     #[serde(default)]
@@ -399,6 +429,7 @@ impl Project {
                     Track::new("A2", TrackKind::Audio),
                 ],
                 markers: Vec::new(),
+                beats: Default::default(),
                 captions: Vec::new(),
                 caption_style: CaptionStyle::default(),
                 mark_in: None,

@@ -255,6 +255,14 @@ pub enum Command {
         at: Option<f64>,
     },
     /// Replaces a word or phrase in all subtitles, whatever its case ("vvps" also finds "VVPS").
+    /// Sets or changes the beat grid of a music file; `first` is in seconds of that file.
+    SetBeats {
+        media: String,
+        bpm: Option<f64>,
+        first: Option<f64>,
+        #[serde(default)]
+        remove: bool,
+    },
     ReplaceCaptions {
         find: String,
         replace: String,
@@ -782,6 +790,7 @@ pub fn label(command: &Command) -> String {
         "RemoveMarker" => "Marker gelöscht",
         "SetRange" => "In/Out-Bereich",
         "ReplaceCaptions" => "Untertitel: ersetzt",
+        "SetBeats" => "Beat-Raster",
         "AddCaption" | "SetCaption" | "RemoveCaption" | "ClearCaptions" | "SetCaptionStyle" => "Untertitel",
         "Group" => "Gruppiert",
         "Ungroup" => "Gruppe gelöst",
@@ -1623,6 +1632,28 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             caption.start = a.max(0.0);
             caption.end = b;
             Ok(format!("Untertitel {id} geändert"))
+        }
+        Command::SetBeats { media, bpm, first, remove } => {
+            if project.media(&media).is_none_or(|m| !m.has_audio) {
+                return Err(format!("{media} hat keinen Ton"));
+            }
+            if remove {
+                project.timeline.beats.remove(&media);
+                return Ok(format!("Beat-Raster von {media} entfernt"));
+            }
+            let old = project.timeline.beats.get(&media);
+            let bpm = bpm.or(old.map(|b| b.bpm)).ok_or("bpm fehlt")?;
+            if !(20.0..=400.0).contains(&bpm) {
+                return Err("bpm zwischen 20 und 400".into());
+            }
+            let first = first.or(old.map(|b| b.first)).unwrap_or(0.0);
+            if !first.is_finite() {
+                return Err("first: Sekunden in der Quelle".into());
+            }
+            let beats = crate::model::Beats { bpm, first: (first.rem_euclid(60.0 / bpm) * 1000.0).round() / 1000.0 };
+            let said = format!("{media}: {} BPM, erster Schlag bei {:.3}s", beats.bpm, beats.first);
+            project.timeline.beats.insert(media, beats);
+            Ok(said)
         }
         Command::ReplaceCaptions { find, replace } => {
             let find = find.trim();
