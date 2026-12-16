@@ -89,4 +89,5 @@ Mit dem Nutzer abgestimmt:
   gesetzt), `transition: null` bringt sie zurück.
 - Übergangsblöcke hell mit dunklem Rand, damit sie auch auf blauen Grafikclips auffallen.
 - Tonwelle `.peaks4`: kleinster und größter Wert je 2 ms, in dB (−60 bis 0) mit Vorzeichen kodiert.
-- Spurhöhe wird an der oberen Kante des Spurkopfs gezogen; Tastenkürzel-Knopf in der Kopfzeile.
+- Spurhöhe wird an der oberen und unteren Kante des Spurkopfs gezogen (oben schiebt die Spuren darüber weg, unten die darunter); Tastenkürzel-Knopf in der Kopfzeile.
+- Im Vorschaubild gewinnt der oberste Clip an der Klickstelle, auch gegenüber dem gewählten (z. B. Hintergrund unter einer Form).

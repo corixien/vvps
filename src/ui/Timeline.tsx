@@ -115,6 +115,12 @@ export function Timeline(p: Props) {
   const [pickedTransition, setPickedTransition] = useState<string | null>(null);
   /** The height of a lane while its bottom edge is dragged, before it is saved. */
   const [heightDrag, setHeightDrag] = useState<{ id: string; height: number } | null>(null);
+  const body = useRef<HTMLDivElement>(null);
+  /** Pulling the top edge keeps the bottom edge where it is: the tracks above move up, out of the view. */
+  const anchor = useRef<{ scroll: number; from: number } | null>(null);
+  useLayoutEffect(() => {
+    if (heightDrag && anchor.current && body.current) body.current.scrollTop = anchor.current.scroll + heightDrag.height - anchor.current.from;
+  }, [heightDrag]);
   const [headWidth, setHeadWidth] = useState(() => Math.min(360, Math.max(96, Number(localStorage.getItem("headWidth")) || 164)));
   const length = projectLength(project);
   const viewLeft = scroll * zoom;
@@ -552,20 +558,23 @@ export function Timeline(p: Props) {
       const name = await ask(`Spur ${t.id} benennen`, { value: t.name, ok: "Speichern", placeholder: "z. B. Musik" });
       if (name !== null) set({ name });
     };
-    const resizeHeight = (e: React.PointerEvent) => {
+    const resizeHeight = (edge: "top" | "bottom") => (e: React.PointerEvent) => {
       e.stopPropagation();
       if (e.button !== 0) return;
       const from = row.height;
       const startY = e.clientY;
       let last = from;
+      anchor.current = edge === "top" ? { scroll: body.current?.scrollTop ?? 0, from } : null;
       drag(
         e,
         (m) => {
-          // The grip is the top edge of the head: pulling it up makes this track taller.
-          last = Math.round(Math.min(400, Math.max(24, from + startY - m.clientY)));
+          // Top edge: up makes the track taller and pushes the tracks above away. Bottom edge: down does, for those below.
+          const grow = edge === "top" ? startY - m.clientY : m.clientY - startY;
+          last = Math.round(Math.min(400, Math.max(24, from + grow)));
           setHeightDrag({ id: t.id, height: last });
         },
         () => {
+          anchor.current = null;
           setHeightDrag(null);
           if (last !== from) set({ height: last });
         },
@@ -599,7 +608,8 @@ export function Timeline(p: Props) {
           </span>
         </div>
         {sound && row.height >= 44 && <Fader value={t.volume} commit={(volume) => set({ volume })} />}
-        <span className="head-grip" data-tip="Obere Kante ziehen: nach oben höher, nach unten niedriger. Doppelklick: Standard" onPointerDown={resizeHeight} onDoubleClick={() => set({ height: 0 })} />
+        <span className="head-grip top" data-tip="Obere Kante ziehen: nach oben höher, Spuren darüber rücken weg. Doppelklick: Standard" onPointerDown={resizeHeight("top")} onDoubleClick={() => set({ height: 0 })} />
+        <span className="head-grip bottom" data-tip="Untere Kante ziehen: nach unten höher, Spuren darunter rücken weg. Doppelklick: Standard" onPointerDown={resizeHeight("bottom")} onDoubleClick={() => set({ height: 0 })} />
       </div>
     );
   };
@@ -803,7 +813,7 @@ export function Timeline(p: Props) {
           </div>
         </div>
       </div>
-      <div className="tl-body">
+      <div className="tl-body" ref={body}>
         <div className="heads">{rows.map(head)}</div>
         <div className="lanes" ref={lanes}>
           <div className="shift" style={shift}>

@@ -42,7 +42,7 @@ Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projek
   Kanten ziehen für die Länge, der Block lässt sich vor oder hinter den Schnitt schieben; schiebt man
   einen Clip weg, behält jeder seine Hälfte
 - Clipfarben und eigene Namen (Rechtsklick oder Clip-Eigenschaften)
-- Spurköpfe: Lautstärke-Regler, Höhe je Spur (obere Kante des Spurkopfs ziehen) und Breite ziehbar
+- Spurköpfe: Lautstärke-Regler, Höhe je Spur (obere Kante nach oben, untere nach unten ziehen; die Nachbarspuren rücken weg) und Breite ziehbar
 - Grafiken haben im Bild einen Rahmen um das, was sie wirklich zeichnen (nicht um das ganze Bild); sie bringen ihre
   eigene Animation mit, ein Übergang ersetzt sie (im Clip-Panel unter „Übergänge“ wählbar)
 - Tastenkürzel: Tastatur-Symbol oben rechts neben „Exportieren“ (auch Ansicht → Tastenkürzel)

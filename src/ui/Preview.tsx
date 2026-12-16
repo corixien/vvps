@@ -300,9 +300,11 @@ export function Preview(p: Props) {
     if (e.button !== 0 || playing) return;
     const at = point(e);
     const hits = views.filter((v) => inside(boxFor(v), at.x, at.y)).reverse();
-    if (active && hits.some((v) => v.clip.id === active.clip.id)) return transform(e, active, "move");
+    // What lies on top at this point wins, also over the selected clip underneath it (a background, say).
     const hit = hits[0];
-    p.select(hit?.clip.id ?? null);
+    if (!hit) return p.select(null);
+    if (hit.clip.id !== active?.clip.id) p.select(hit.clip.id);
+    if (!trackOf(hit.clip.id)?.locked) transform(e, hit, "move");
   };
 
   const overlayItems: Item[] = OVERLAYS.flatMap((o, i): Item[] => [
@@ -349,7 +351,7 @@ export function Preview(p: Props) {
           {snapped.y && <path className="snap" d={`M0 ${H / 2}H${W}`} />}
           {box && active && (
             <g transform={`translate(${box.cx} ${box.cy}) rotate(${box.angle})`} className="handles">
-              <rect x={-box.w / 2} y={-box.h / 2} width={box.w} height={box.h} onPointerDown={(e) => transform(e, active, "move")} />
+              <rect x={-box.w / 2} y={-box.h / 2} width={box.w} height={box.h} />
               <line x1={0} y1={-box.h / 2} x2={0} y2={-box.h / 2 - r * 4} />
               <circle className="rotate" cx={0} cy={-box.h / 2 - r * 4} r={r} onPointerDown={(e) => transform(e, active, "rotate")} />
               {[-1, 1].flatMap((sx) =>
