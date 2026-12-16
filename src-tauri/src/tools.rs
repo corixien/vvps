@@ -193,7 +193,9 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             };
             start();
             let said = editor::run(app, commands)?;
-            let _ = app.emit("claude-did", &said);
+            // Claude gets the ids, the person reads what happened in words.
+            let words = lock(&editor_state.store).history().0.last().map(|label| label.to_string());
+            let _ = app.emit("claude-did", words.map_or_else(|| said.clone(), |w| vec![w]));
             text(said.join("\n"))
         }
         "import_media" => {

@@ -90,7 +90,8 @@
     titel(tk) {
       const L = look(tk);
       const out = [];
-      out.push(rect({ id: "dim", name: "Abdunkeln", wr: 1, hr: 1, fill: "#080c14", alpha: 0.45, anim: { kind: "fade", delay: 0, dur: 0.5 } }));
+      // Only the ground behind the words is darkened: the title keeps its own size and can be moved.
+      out.push(make("shade", { id: "dim", name: "Schatten hinter dem Text", around: ["titel", "untertitel"], pad: 90, alpha: 0.62, anim: { kind: "fade", delay: 0, dur: 0.5 } }));
       out.push(text({ id: "titel", name: "Titel", text: "{titel}", ax: 0.5, ay: 0.5, px: 0.5, py: 1, dy: -10, wr: 0.84, size: 150, weight: 750, color: "@text", align: "center", shadow: true, reveal: "words", stagger: 0.09, lineH: 1.1, anim: { kind: "none", delay: 0.1, dur: 0.7 } }));
       if (L.mark !== "none") out.push(rect({ id: "mark", name: "Balken", ax: 0.5, ay: 0.5, px: 0.5, dy: 30, w: 180, h: 14, fill: "@accent", radius: Math.min(7, tk.radius), anim: { kind: "wipe", delay: 0.35, dur: 0.8 } }));
       out.push(text({ id: "untertitel", name: "Untertitel", text: "{untertitel}", font: "body", ax: 0.5, ay: 0.5, px: 0.5, dy: 70, wr: 0.82, size: 58, weight: 450, color: "@muted", align: "center", fit: true, shadow: true, showIf: "untertitel", anim: { kind: "up", delay: 0.55, dur: 0.5, dist: 24 } }));
@@ -124,7 +125,7 @@
 
     zahl(tk) {
       const out = [];
-      out.push(rect({ id: "dim", name: "Abdunkeln", wr: 1, hr: 1, fill: "#080c14", alpha: 0.55, anim: { kind: "fade", delay: 0, dur: 0.4 } }));
+      out.push(make("shade", { id: "dim", name: "Schatten hinter dem Text", around: ["zahl", "text"], pad: 90, alpha: 0.7, anim: { kind: "fade", delay: 0, dur: 0.4 } }));
       out.push(text({ id: "zahl", name: "Zahl", text: "{zahl}{einheit}", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, dy: -50, wr: 0.8, size: 360, weight: 800, color: "@accent", align: "center", fit: true, count: true, shadow: true, anim: { kind: "pop", delay: 0.15, dur: 0.6 } }));
       out.push(text({ id: "text", name: "Beschriftung", text: "{text}", font: "body", ax: 0.5, ay: 0.5, px: 0.5, dy: 130, wr: 0.8, size: 62, weight: 550, color: "@text", align: "center", lineH: 1.29, shadow: true, anim: { kind: "up", delay: 0.7, dur: 0.5, dist: 30 } }));
       return out;
@@ -243,7 +244,7 @@
       const w = width || Math.min(longest, maxW || longest);
       const h = lines.length * size * (el.lineH || 1.18);
       ctx.letterSpacing = "0px";
-      return { w: width || longest, h, lines, size, s, weight, box: w };
+      return { w: width || longest, h, lines, size, s, weight, box: w, ink: longest };
     }
     if (el.type === "bullets") {
       const items = listOf(p, el.src);
@@ -290,6 +291,23 @@
     const place = (item) => {
       if (item.rect) return item.rect;
       const { el } = item;
+      if (el.around) {
+        // Around what the named texts really cover, not around their whole boxes.
+        const boxes = el.around
+          .map((id) => items.get(id))
+          .filter((other) => other && !other.hidden && sizeOf(other).h > 0)
+          .map((other) => {
+            const at = place(other);
+            const ink = Math.min(sizeOf(other).ink ?? at.w, at.w);
+            const shift = other.el.align === "center" ? (at.w - ink) / 2 : other.el.align === "right" ? at.w - ink : 0;
+            return { x: at.x + shift, y: at.y, x2: at.x + shift + ink, y2: at.y + at.h };
+          });
+        const pad = el.pad || 0;
+        const [x, y] = [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y))];
+        const [x2, y2] = [Math.max(...boxes.map((b) => b.x2)), Math.max(...boxes.map((b) => b.y2))];
+        item.rect = boxes.length ? { x: x - pad, y: y - pad, w: x2 - x + 2 * pad, h: y2 - y + 2 * pad } : { x: 0, y: 0, w: 0, h: 0 };
+        return item.rect;
+      }
       const s = sizeOf(item);
       const parent = el.parent && items.get(el.parent);
       const frame = parent ? place(parent) : { x: 0, y: 0, w: W, h: H };
@@ -349,7 +367,19 @@
     }
     ctx.globalAlpha = clamp(alpha);
 
-    if (el.type === "rect" || el.type === "ellipse") {
+    if (el.type === "shade") {
+      if (r.w > 0 && r.h > 0) {
+        // A soft dark patch without an edge: full in the middle, gone at the rim.
+        ctx.translate(cx, cy);
+        ctx.scale(r.w * 0.66, r.h * 0.72);
+        const soft = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        soft.addColorStop(0, "rgba(8, 12, 20, 1)");
+        soft.addColorStop(0.55, "rgba(8, 12, 20, 0.8)");
+        soft.addColorStop(1, "rgba(8, 12, 20, 0)");
+        ctx.fillStyle = soft;
+        ctx.fillRect(-1, -1, 2, 2);
+      }
+    } else if (el.type === "rect" || el.type === "ellipse") {
       const color = el.fill ? fillStyle(tk, el) : null;
       ctx.beginPath();
       if (el.type === "ellipse") ctx.ellipse(cx, cy, r.w / 2, r.h / 2, 0, 0, Math.PI * 2);

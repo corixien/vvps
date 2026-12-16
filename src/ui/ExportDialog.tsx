@@ -109,7 +109,7 @@ export function ExportDialog({ project, dir, frame, selection, close, started }:
   const resolution = `${o.width}x${o.height}`;
   const sizes = [
     { value: "0x0", label: `Wie im Projekt (${project.width} × ${project.height})` },
-    ...["3840x2160", "2560x1440", "1920x1080", "1280x720", "854x480", "640x360", "2160x3840", "1080x1920", "720x1280", "1080x1080", "1080x1350"].map((v) => ({
+    ...["3840x2160", "2560x1440", "1920x1080", "1280x720", "854x480", "640x360", "2160x3840", "1080x1920", "720x1280", "540x960", "360x640", "1080x1080", "1080x1350"].map((v) => ({
       value: v,
       label: v.replace("x", " × "),
     })),

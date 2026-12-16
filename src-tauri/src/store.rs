@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::commands::{apply, label, Command};
+use crate::commands::{apply, describe, Command};
 use crate::model::{Project, Timeline};
 
 pub const EXTENSION: &str = "vvps";
@@ -156,8 +156,8 @@ impl Store {
     pub fn run(&mut self, commands: Vec<Command>) -> Result<Vec<String>, String> {
         let many = commands.len() > 1;
         let name = match commands.first() {
-            Some(first) if many => format!("{} (+{})", label(first), commands.len() - 1),
-            Some(first) => label(first),
+            Some(first) if many => format!("{} (+{})", describe(&self.project, first), commands.len() - 1),
+            Some(first) => describe(&self.project, first),
             None => "Änderung".into(),
         };
         self.change_as(&name, |draft| {

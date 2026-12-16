@@ -9,6 +9,7 @@ function surface() {
     get(t, key: string) {
       if (key in t) return t[key];
       if (key === "measureText") return (s: string) => ({ width: String(s).length * 30 });
+      if (key === "createRadialGradient") return () => ({ addColorStop: () => {} });
       return (...args: unknown[]) => {
         calls.push(key + ":" + args.length);
       };

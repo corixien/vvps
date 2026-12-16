@@ -573,6 +573,131 @@ fn keep_inside_source(project: &Project, clip: &mut Clip) -> Result<(), String> 
 
 /// Applies one command and says in a short sentence what happened.
 /// What an undo step is called in the history list.
+/// How a clip is called in the history and in messages to the human.
+fn clip_name(project: &Project, id: &str) -> String {
+    let Some(clip) = project.timeline.tracks.iter().flat_map(|t| &t.clips).find(|c| c.id == id) else { return "Clip".into() };
+    if let Some(label) = clip.label.as_ref().filter(|l| !l.is_empty()) {
+        return label.clone();
+    }
+    media_name(project, &clip.media)
+}
+
+fn media_name(project: &Project, id: &str) -> String {
+    let name = match id.strip_prefix("g:") {
+        Some(graphic) => graphic.to_string(),
+        None => project.media(id).map_or_else(|| id.to_string(), |m| m.name.clone()),
+    };
+    if id.starts_with("g:") {
+        let mut chars = name.chars();
+        chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+    } else {
+        name
+    }
+}
+
+/// What a command does, in words for the person: "sprecher.mp4: Lautstärke 40 %" instead of "Clip geändert".
+pub fn describe(project: &Project, command: &Command) -> String {
+    let percent = |v: f64| format!("{:.0} %", v * 100.0);
+    let track = |id: &str| project.timeline.tracks.iter().find(|t| t.id == id).map(|t| t.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string());
+    let german = |prop: &str| match prop {
+        "volume" => "Lautstärke",
+        "opacity" => "Deckkraft",
+        "scale" => "Größe",
+        "x" | "y" => "Position",
+        "rotation" => "Drehung",
+        "speed" => "Tempo",
+        "pan" => "Balance",
+        "brightness" => "Helligkeit",
+        "contrast" => "Kontrast",
+        "saturation" => "Sättigung",
+        "cropLeft" | "cropTop" | "cropRight" | "cropBottom" => "Zuschnitt",
+        _ => "Wert",
+    };
+    match command {
+        Command::AddClip { media, .. } => format!("{} eingefügt", media_name(project, media)),
+        Command::Trim { clip, .. } => format!("{} gekürzt", clip_name(project, clip)),
+        Command::Move { clip, .. } => format!("{} verschoben", clip_name(project, clip)),
+        Command::MoveMany { moves } => format!("{} Clips verschoben", moves.len()),
+        Command::Delete { clip, .. } => format!("{} gelöscht", clip_name(project, clip)),
+        Command::SetClip { clip, volume, opacity, scale, x, y, rotation, speed, brightness, contrast, saturation, crop_left, crop_top, crop_right, crop_bottom, pan, blend, fit, fade_in, fade_out, params } => {
+            let mut what: Vec<String> = Vec::new();
+            if let Some(v) = volume {
+                what.push(format!("Lautstärke {}", percent(*v)));
+            }
+            if let Some(v) = opacity {
+                what.push(format!("Deckkraft {}", percent(*v)));
+            }
+            if let Some(v) = scale {
+                what.push(format!("Größe {}", percent(*v)));
+            }
+            if x.is_some() || y.is_some() {
+                what.push("Position".into());
+            }
+            if rotation.is_some() {
+                what.push("Drehung".into());
+            }
+            if let Some(v) = speed {
+                what.push(format!("Tempo {}", percent(*v)));
+            }
+            if brightness.is_some() || contrast.is_some() || saturation.is_some() {
+                what.push("Farbe".into());
+            }
+            if crop_left.is_some() || crop_top.is_some() || crop_right.is_some() || crop_bottom.is_some() {
+                what.push("Zuschnitt".into());
+            }
+            if pan.is_some() {
+                what.push("Balance".into());
+            }
+            if blend.is_some() {
+                what.push("Mischmodus".into());
+            }
+            if fit.is_some() {
+                what.push("Bildgröße".into());
+            }
+            if fade_in.is_some() {
+                what.push("Einblenden".into());
+            }
+            if fade_out.is_some() {
+                what.push("Ausblenden".into());
+            }
+            if params.is_some() {
+                what.push("Inhalt".into());
+            }
+            if what.is_empty() {
+                what.push("geändert".into());
+            }
+            format!("{}: {}", clip_name(project, clip), what.join(", "))
+        }
+        Command::SetKeys { clip, prop, .. } | Command::SetKey { clip, prop, .. } | Command::RemoveKey { clip, prop, .. } => {
+            format!("{}: Keyframes {}", clip_name(project, clip), german(prop))
+        }
+        Command::AddEffect { clip, kind, .. } => {
+            let name = effects::info(kind).map_or_else(|_| kind.clone(), |e| e.name.to_string());
+            format!("{}: Effekt {name}", clip_name(project, clip))
+        }
+        Command::SetEffect { clip, .. } => format!("{}: Effekt geändert", clip_name(project, clip)),
+        Command::RemoveEffect { clip, .. } => format!("{}: Effekt entfernt", clip_name(project, clip)),
+        Command::SetTransition { clip, transition, .. } => match transition {
+            Some(_) => format!("Übergang an {}", clip_name(project, clip)),
+            None => format!("Übergang von {} entfernt", clip_name(project, clip)),
+        },
+        Command::DetachAudio { clip } => format!("Ton von {} abgetrennt", clip_name(project, clip)),
+        Command::SetTrack { track: id, muted, hidden, locked, solo, name, volume, height } => {
+            let what = match (muted, hidden, locked, solo, name, volume, height) {
+                (Some(on), ..) => if *on { "stumm" } else { "Ton an" }.to_string(),
+                (_, Some(on), ..) => if *on { "ausgeblendet" } else { "eingeblendet" }.to_string(),
+                (_, _, Some(on), ..) => if *on { "gesperrt" } else { "entsperrt" }.to_string(),
+                (_, _, _, Some(on), ..) => if *on { "solo" } else { "Solo aus" }.to_string(),
+                (_, _, _, _, Some(_), ..) => "umbenannt".to_string(),
+                (_, _, _, _, _, Some(v), _) => format!("Lautstärke {}", percent(*v)),
+                _ => "Höhe".to_string(),
+            };
+            format!("Spur {}: {what}", track(id))
+        }
+        other => label(other),
+    }
+}
+
 pub fn label(command: &Command) -> String {
     let debug = format!("{command:?}");
     let name = debug.split([' ', '{', '(']).next().unwrap_or("");

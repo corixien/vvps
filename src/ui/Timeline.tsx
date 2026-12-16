@@ -183,7 +183,6 @@ export function Timeline(p: Props) {
       select(selected.includes(clip.id) ? selected.filter((id) => !members.includes(id)) : [...selected, ...members]);
       return;
     }
-    const clickedAt = frameAt(e.clientX);
     const ids = mode === "move" && selected.includes(clip.id) ? [...selected.filter((id) => id !== clip.id), clip.id] : [clip.id];
     select(ids);
     if (track.locked) return;
@@ -230,10 +229,8 @@ export function Timeline(p: Props) {
       () => {
         const done = next;
         if (!done) {
-          // A plain click on one of several selected clips picks that one.
+          // A plain click on one of several selected clips picks that one. The playhead stays where it is.
           if (mode === "move" && ids.length > 1) select([clip.id]);
-          // A click anywhere puts the playhead there.
-          if (mode === "move") seek(clickedAt);
           return;
         }
         const at = (f: number) => f / fps;

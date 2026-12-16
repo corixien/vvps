@@ -49,7 +49,7 @@ const ANIMS = [
 ];
 
 const TYPE_NAMES: Record<string, string> = {
-  rect: "Rechteck", ellipse: "Kreis", line: "Linie", text: "Text", bullets: "Punkteliste", chart: "Diagramm", spoken: "Gesprochene Wörter", ring: "Kreis um die Stelle", tag: "Schild",
+  rect: "Rechteck", ellipse: "Kreis", shade: "Schatten", line: "Linie", text: "Text", bullets: "Punkteliste", chart: "Diagramm", spoken: "Gesprochene Wörter", ring: "Kreis um die Stelle", tag: "Schild",
 };
 
 const TOKEN_COLORS = [

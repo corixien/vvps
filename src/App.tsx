@@ -148,6 +148,18 @@ export function App() {
     else setImporting(paths);
   }, []);
 
+  // Notes go away by themselves; errors stay long enough to be read, and a failed export until it is closed.
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(""), Math.max(8000, message.length * 90));
+    return () => clearTimeout(timer);
+  }, [message]);
+  useEffect(() => {
+    if (exporting?.state !== "done") return;
+    const timer = setTimeout(() => setExporting(null), 15000);
+    return () => clearTimeout(timer);
+  }, [exporting?.state, exporting?.path]);
+
   // Everything the Rust core tells the window.
   useEffect(() => {
     onError(setMessage);
@@ -366,7 +378,7 @@ export function App() {
     };
   }, [graphicsKey]);
 
-  const added = (said: string[] | undefined) => said?.[0]?.match(/c\d+/g) ?? [];
+  const added = (said: string[] | undefined) => said?.join(" ").match(/\bc\d+\b/g) ?? [];
 
   const BUILT_IN = ["titel", "bauchbinde", "wort-fuer-wort", "stichpunkte", "diagramm", "zahl", "markierung", "kapitel", "form"];
   const SHAPES: [string, string][] = [["rechteck", "Rechteck"], ["kreis", "Kreis"], ["dreieck", "Dreieck"], ["raute", "Raute"], ["stern", "Stern"], ["pfeil", "Pfeil"], ["linie", "Linie"]];
@@ -468,11 +480,27 @@ export function App() {
     player.current?.release();
     await call("rename_project", { name });
   };
-  const addMedia = (media: Media, atSeconds?: number, track?: string) =>
-    void run({ cmd: "add_clip", media: media.id, at: atSeconds, track }).then((said) => {
+  const addMedia = (media: Media, atSeconds?: number, track?: string) => {
+    // Sound that is not dropped on a place goes under the playhead, on a sound track that is free there.
+    let target = track;
+    let start = atSeconds;
+    const now = current.current?.project;
+    if (media.kind === "audio" && !track && now) {
+      const [from, to] = [frame, frame + Math.max(1, Math.round(media.duration * now.fps))];
+      target = now.tracks.find((t) => t.kind === "audio" && !t.locked && t.clips.every((c) => clipEnd(c) <= from || c.start >= to))?.id;
+      start = frame / now.fps;
+    }
+    const add = { cmd: "add_clip", media: media.id, at: start };
+    // Without a free track a new one is made first; it gets the next number.
+    const commands =
+      media.kind === "audio" && !track && now && !target
+        ? [{ cmd: "add_track", kind: "audio" }, { ...add, track: `A${1 + Math.max(0, ...now.tracks.filter((t) => t.kind === "audio").map((t) => Number(t.id.slice(1)) || 0))}` }]
+        : [{ ...add, track: target }];
+    void run(...commands).then((said) => {
       const ids = added(said);
       if (ids.length) setSelected(ids.slice(0, 1));
     });
+  };
 
   /** Where a dropped file starts, in seconds: with the magnet on, its start or end clings to what is near. */
   const dropTime = (media: Media, at: number, magnet: boolean) => {
