@@ -1,5 +1,5 @@
 /** Mirrors the Rust model. Timeline positions are frames, source times seconds. */
-export type MediaKind = "video" | "audio" | "image" | "graphic";
+export type MediaKind = "video" | "audio" | "image" | "graphic" | "adjustment";
 
 export interface Media {
   id: string;

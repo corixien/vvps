@@ -408,7 +408,18 @@ export function App() {
         : []),
       "line" as const,
       { heading: "Neue Grafiken schreibt Claude." },
+      "line" as const,
+      { label: "Einstellungsebene (Look für alles darunter)", run: () => void addAdjustment() },
     ];
+  };
+
+  /** A layer whose effects cover everything below: over the marked stretch, or four seconds from the playhead. */
+  const addAdjustment = async () => {
+    const [from, to] = project?.markIn != null || project?.markOut != null ? [project.markIn ?? 0, project.markOut ?? projectLength(project)] : [frameRef.current, frameRef.current + 4 * fps];
+    const ids = added(await run({ cmd: "add_clip", media: "adjust", at: from / fps, duration: Math.max(1, to - from) / fps }));
+    if (!ids.length) return;
+    setSelected(ids.slice(0, 1));
+    setShowPanel(true);
   };
 
   const addGraphic = async (media: Media, params?: Record<string, string | number>) => {
@@ -621,6 +632,7 @@ export function App() {
     split,
     delete: () => remove(false),
     rippleDelete: () => remove(true),
+    addAdjustment: () => void addAdjustment(),
     trimStart: () => trimHere("start"),
     trimEnd: () => trimHere("end"),
     extractRange: () => cutMarked(false),
@@ -1015,7 +1027,7 @@ export function App() {
               </div>
               {tab === "media" && (
                 <MediaPanel
-                  media={project.media.filter((m) => m.kind !== "graphic")}
+                  media={project.media.filter((m) => m.kind !== "graphic" && m.kind !== "adjustment")}
                   missing={state.missing}
                   used={new Set(allClips.map((c) => c.clip.media))}
                   add={addMedia}

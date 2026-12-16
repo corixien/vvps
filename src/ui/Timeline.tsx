@@ -727,6 +727,7 @@ export function Timeline(p: Props) {
             const media = names.get(clip.media);
             const classes = ["clip", home.kind];
             if (media?.kind === "graphic") classes.push("graphic");
+            if (media?.kind === "adjustment") classes.push("adjustment");
             if (selected.includes(clip.id)) classes.push("selected");
             if (p.touched.has(clip.id)) classes.push("touched");
             if (live) classes.push("dragging");

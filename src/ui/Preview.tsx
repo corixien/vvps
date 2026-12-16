@@ -200,7 +200,8 @@ export function Preview(p: Props) {
   }, []);
   const [cw, ch] = previewSize(project, p.quality);
 
-  const views = layersAt(project, frame).flatMap(viewsOf);
+  // An adjustment layer has nothing to grab in the picture.
+  const views = layersAt(project, frame).flatMap(viewsOf).filter((v) => v.media.kind !== "adjustment");
   const active = playing || fullscreen ? undefined : views.find((v) => v.clip.id === p.selected);
   const trackOf = (id: string) => project.tracks.find((t) => t.clips.some((c) => c.id === id));
 

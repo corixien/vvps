@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::anim::{self, Ease, Key, BEZIER};
 use crate::effects;
-use crate::model::{Blend, Caption, Clip, Effect, Fit, Marker, MediaKind, Project, Track, TrackKind, Transition};
+use crate::model::{Blend, Caption, Clip, Effect, Fit, Marker, MediaKind, Project, Track, TrackKind, Transition, Media};
 
 pub struct TransitionInfo {
     pub id: String,
@@ -400,7 +400,24 @@ fn kind_of(project: &Project, media: &str) -> Result<MediaKind, String> {
 /// Source length in seconds, `None` for stills.
 fn source_length(project: &Project, media: &str) -> Result<Option<f64>, String> {
     let m = project.media(media).ok_or_else(|| format!("Medium {media} gibt es nicht"))?;
-    Ok((!matches!(m.kind, MediaKind::Image | MediaKind::Graphic)).then_some(m.duration))
+    Ok((!matches!(m.kind, MediaKind::Image | MediaKind::Graphic | MediaKind::Adjustment)).then_some(m.duration))
+}
+
+/// The media id every adjustment layer uses.
+pub const ADJUSTMENT: &str = "adjust";
+
+/// A video track that is free there and lies above everything that plays in that time.
+fn top_track(project: &mut Project, start: u32, end: u32) -> usize {
+    let busy = |t: &Track| t.clips.iter().any(|c| c.start < end && c.end() > start);
+    // Index 0 is the top track.
+    let highest_busy = project.timeline.tracks.iter().position(|t| t.kind == TrackKind::Video && busy(t));
+    let free = project.timeline.tracks[..highest_busy.unwrap_or(project.timeline.tracks.len())]
+        .iter()
+        .rposition(|t| t.kind == TrackKind::Video && !t.locked);
+    free.unwrap_or_else(|| {
+        let id = new_track_id(project, TrackKind::Video);
+        push_track(project, Track::new(id, TrackKind::Video))
+    })
 }
 
 /// Picture goes on video tracks; audio tracks take anything that has sound.
@@ -806,16 +823,23 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
     let secs = |f: u32| f as f64 / fps as f64;
     match command {
         Command::AddClip { media, track, at, offset, duration, insert, params } => {
+            if media == ADJUSTMENT && project.media(ADJUSTMENT).is_none() {
+                project.media.push(Media::adjustment());
+            }
             let length = source_length(project, &media)?;
             let kind = kind_of(project, &media)?;
-            let graphic = kind == MediaKind::Graphic;
+            let graphic = matches!(kind, MediaKind::Graphic | MediaKind::Adjustment);
             let t = match track {
                 Some(id) => track_index(project, &id)?,
-                // Graphics lie above the picture, wherever there is room.
+                // Graphics lie above the picture, wherever there is room; an adjustment layer above all.
                 None if graphic => {
                     let start = frames(at.unwrap_or(0.0), fps)?;
                     let end = start + frames(duration.unwrap_or(4.0), fps)?.max(1);
-                    free_track(project, TrackKind::Video, start, end)
+                    if kind == MediaKind::Adjustment {
+                        top_track(project, start, end)
+                    } else {
+                        free_track(project, TrackKind::Video, start, end)
+                    }
                 }
                 None => {
                     let wanted = if kind == MediaKind::Audio { "A1" } else { "V1" };

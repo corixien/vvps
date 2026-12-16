@@ -82,7 +82,7 @@ async function draw(
 ) {
   await Promise.all(loadLuts(layers));
   const pictures = new Map<View, Picture | null>();
-  for (const view of layers.flatMap(viewsOf)) pictures.set(view, await picture(view));
+  for (const view of layers.flatMap(viewsOf)) pictures.set(view, view.media.kind === "adjustment" ? null : await picture(view));
   const source = (view: View | null): Source | null => {
     const found = view && pictures.get(view);
     return view && found ? { picture: found, look: view.look, effects: view.effects, blend: view.blend } : null;
@@ -91,6 +91,10 @@ async function draw(
     if (layer.kind === "transition") {
       const { id, progress } = layer;
       return [{ kind: "transition", id, progress, from: source(layer.from), to: source(layer.to) }];
+    }
+    if (layer.kind === "adjust") {
+      const { look, effects, blend } = layer.view;
+      return [{ kind: "adjust", look, effects, blend }];
     }
     const s = source(layer.view);
     return s ? [{ kind: "clip", source: s }] : [];

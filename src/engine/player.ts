@@ -267,6 +267,7 @@ export class Player {
     let missing = false;
     const picture = (view: View): Picture | null => {
       if (view.media.kind === "graphic") return this.graphic(view);
+      if (view.media.kind === "adjustment") return null;
       const key = view.media.kind === "image" ? `image:${view.media.id}` : `v:${view.clip.id}`;
       const el = this.elements.get(key)?.media;
       let found: Picture | null = null;
@@ -287,6 +288,9 @@ export class Player {
       if (layer.kind === "clip") {
         const s = source(layer.view);
         if (s) drawn.push({ kind: "clip", source: s });
+      } else if (layer.kind === "adjust") {
+        const { look, effects, blend } = layer.view;
+        drawn.push({ kind: "adjust", look, effects, blend });
       } else {
         drawn.push({
           kind: "transition",

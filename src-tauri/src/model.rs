@@ -14,6 +14,8 @@ pub enum MediaKind {
     Image,
     /// Titles and diagrams drawn by code.
     Graphic,
+    /// No picture of its own: its effects apply to everything below while it lasts.
+    Adjustment,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +74,28 @@ pub struct Media {
     /// Small pictures side by side, for the clips in the timeline.
     #[serde(default)]
     pub strip: Option<String>,
+}
+
+impl Media {
+    /// The one entry all adjustment layers point at. It has no file.
+    pub fn adjustment() -> Media {
+        Media {
+            id: "adjust".into(),
+            name: "Einstellungsebene".into(),
+            path: String::new(),
+            kind: MediaKind::Adjustment,
+            duration: 0.0,
+            width: 0,
+            height: 0,
+            has_audio: false,
+            preview: None,
+            full: None,
+            error: None,
+            revision: 0,
+            peaks: None,
+            strip: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

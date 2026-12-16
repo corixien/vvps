@@ -33,6 +33,7 @@ export interface Source {
 
 export type DrawLayer =
   | { kind: "clip"; source: Source }
+  | { kind: "adjust"; look: Look; effects: Fx[]; blend: Blend }
   | { kind: "transition"; id: string; progress: number; from: Source | null; to: Source | null };
 
 const VERTEX = `#version 300 es
@@ -98,6 +99,23 @@ void main() {
   vec3 u = under.rgb / max(under.a, 0.0001);
   vec3 c = (1.0 - top.a) * under.rgb + top.a * ((1.0 - under.a) * s + under.a * blend(u, s));
   outColor = vec4(c, top.a + under.a * (1.0 - top.a));
+}`;
+
+/** Brightness, contrast and saturation of what an adjustment layer covers, and how strongly. */
+const GRADE = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform vec3 grade;
+uniform float alpha;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  vec4 t = textureLod(uTex, vUv, 0.0);
+  vec3 c = t.rgb / max(t.a, 0.0001);
+  c = (c - 0.5) * grade.y + 0.5 + grade.x;
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, grade.z);
+  float a = t.a * alpha;
+  outColor = vec4(clamp(c, 0.0, 1.0) * a, a);
 }`;
 
 const BLENDS: Blend[] = ["normal", "multiply", "screen", "add", "overlay", "darken", "lighten", "difference", "softlight"];
@@ -415,6 +433,36 @@ export class Compositor {
     this.composite(done, onto, blend);
   }
 
+  /** Takes what has been drawn so far, runs the layer's effects over it and lays it back. */
+  private adjust({ look, effects, blend }: Extract<DrawLayer, { kind: "adjust" }>, time: number) {
+    const gl = this.gl;
+    const { width, height } = this.canvas;
+    const layer = this.target("layer");
+    const spare = this.target("spare");
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, layer.texture);
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    const whole: [number, number, number, number] = [width / 2, height / 2, width / 2, height / 2];
+    // "backdrop" belongs to a clip that does not fill the picture.
+    const done = this.apply(effects.filter((fx) => fx.kind !== "backdrop"), layer, spare, whole, 0, time);
+    const out = done === layer ? spare : layer;
+    const { program, uniform } = this.program("grade", () => GRADE, ["uTex", "grade", "alpha"]);
+    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out.buffer);
+    gl.useProgram(program);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, done.texture);
+    gl.uniform1i(uniform.uTex!, 0);
+    gl.uniform3f(uniform.grade!, look.brightness, look.contrast, look.saturation);
+    gl.uniform1f(uniform.alpha!, look.alpha);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.enable(gl.BLEND);
+    this.composite(out, null, blend);
+  }
+
   private drawTransition(layer: Extract<DrawLayer, { kind: "transition" }>, time: number) {
     const gl = this.gl;
     const { width, height } = this.canvas;
@@ -461,6 +509,7 @@ export class Compositor {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     for (const layer of layers) {
       if (layer.kind === "clip") this.drawSource(layer.source, null, time);
+      else if (layer.kind === "adjust") this.adjust(layer, time);
       else this.drawTransition(layer, time);
     }
   }

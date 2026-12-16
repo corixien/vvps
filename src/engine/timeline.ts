@@ -18,6 +18,8 @@ export interface View {
 
 export type Layer =
   | { kind: "clip"; view: View }
+  /** An adjustment layer: no picture, its look and effects change what lies below. */
+  | { kind: "adjust"; view: View }
   | { kind: "transition"; id: string; progress: number; from: View | null; to: View | null };
 
 export interface Sound {
@@ -44,7 +46,7 @@ export function beatFrames(clip: Clip, beats: Beats, fps: number): { frame: numb
 }
 
 export function sourceTime(clip: Clip, media: Media, frame: number, fps: number): number {
-  if (media.kind === "image") return 0;
+  if (media.kind === "image" || media.kind === "adjustment") return 0;
   const time = clip.offset + sourceSpan(clip, frame - clip.start, fps);
   // Drawn by code, so there is no end of the material.
   if (media.kind === "graphic") return Math.max(0, time);
@@ -136,6 +138,8 @@ function trackLayer(track: Track, frame: number, fps: number, media: Map<string,
     const toMedia = span.to && media.get(span.to.media);
     const fromMedia = span.from && media.get(span.from.media);
     if ((span.to && !toMedia) || (span.from && !fromMedia)) continue;
+    // An adjustment layer has no picture to blend.
+    if (toMedia?.kind === "adjustment" || fromMedia?.kind === "adjustment") continue;
     return {
       kind: "transition",
       id: span.id,
@@ -146,7 +150,7 @@ function trackLayer(track: Track, frame: number, fps: number, media: Map<string,
   }
   const clip = clips.find((c) => c.start <= frame && frame < clipEnd(c));
   const found = clip && media.get(clip.media);
-  return clip && found ? { kind: "clip", view: view(clip, found, frame, fps) } : null;
+  return clip && found ? { kind: found.kind === "adjustment" ? "adjust" : "clip", view: view(clip, found, frame, fps) } : null;
 }
 
 const mediaMap = (project: Project) => new Map(project.media.map((m) => [m.id, m]));
@@ -162,7 +166,7 @@ export function layersAt(project: Project, frame: number): Layer[] {
 
 /** Every view a layer needs a picture for. */
 export const viewsOf = (layer: Layer): View[] =>
-  layer.kind === "clip" ? [layer.view] : [layer.from, layer.to].filter((v): v is View => v !== null);
+  layer.kind === "transition" ? [layer.from, layer.to].filter((v): v is View => v !== null) : [layer.view];
 
 export function soundsAt(project: Project, frame: number): Sound[] {
   const media = mediaMap(project);

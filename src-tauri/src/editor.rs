@@ -135,7 +135,7 @@ pub fn snapshot(app: &AppHandle) -> Value {
         .project
         .media
         .iter()
-        .filter(|m| m.kind != MediaKind::Graphic && !Path::new(&m.path).is_file())
+        .filter(|m| !matches!(m.kind, MediaKind::Graphic | MediaKind::Adjustment) && !Path::new(&m.path).is_file())
         .map(|m| m.id.as_str())
         .collect();
     let (undo, redo) = store.history();
@@ -279,7 +279,7 @@ pub fn activate(app: &AppHandle) -> Result<(), String> {
         let name = store.project.timeline.name.clone();
         remember(app, &dir, &name);
     }
-    for item in media.into_iter().filter(|m| m.kind != MediaKind::Graphic) {
+    for item in media.into_iter().filter(|m| !matches!(m.kind, MediaKind::Graphic | MediaKind::Adjustment)) {
         allow_files(app, &item);
         if item.error.is_none() && Path::new(&item.path).is_file() && incomplete(&item) {
             process(app.clone(), dir.clone(), item);
@@ -1125,7 +1125,7 @@ pub fn export(app: &AppHandle, options: Options) -> Result<String, String> {
         (store.dir.clone(), store.project.clone())
     };
     let plan = export::plan(&project, options)?;
-    if project.media.iter().any(|m| m.kind != MediaKind::Graphic && m.full.is_none() && m.error.is_none()) {
+    if project.media.iter().any(|m| !matches!(m.kind, MediaKind::Graphic | MediaKind::Adjustment) && m.full.is_none() && m.error.is_none()) {
         return Err("Medien werden noch vorbereitet, gleich noch einmal versuchen".into());
     }
     if lock(&editor.export).busy() {

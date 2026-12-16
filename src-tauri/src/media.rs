@@ -130,7 +130,7 @@ pub fn inspect(path: &Path, id: String) -> Result<Media, String> {
 /// Can the webview decode the original directly?
 fn webview_plays(info: &Probe, extension: &str) -> bool {
     match info.kind {
-        MediaKind::Image | MediaKind::Graphic => true,
+        MediaKind::Image | MediaKind::Graphic | MediaKind::Adjustment => true,
         MediaKind::Audio => matches!(extension, "mp3" | "wav" | "m4a" | "ogg" | "flac" | "aac"),
         MediaKind::Video => {
             // The export decoder ignores rotation, ffmpeg bakes it into a copy.
@@ -169,7 +169,7 @@ pub fn prepare(media: &Media, dir: &Path) -> Result<(String, String), String> {
     std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     let audio = ["-c:a", "aac", "-b:a", "192k"];
     match media.kind {
-        MediaKind::Image | MediaKind::Graphic => Ok((media.path.clone(), media.path.clone())),
+        MediaKind::Image | MediaKind::Graphic | MediaKind::Adjustment => Ok((media.path.clone(), media.path.clone())),
         MediaKind::Audio => {
             let file = if original_works {
                 media.path.clone()

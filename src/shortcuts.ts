@@ -37,6 +37,7 @@ export const ACTIONS: ActionDef[] = [
   A("Bearbeiten", "deselect", "Auswahl aufheben, Klinge beenden", "Esc"),
   A("Bearbeiten", "split", "An der Abspielposition teilen", "S"),
   A("Bearbeiten", "delete", "Löschen", "Entf", "Rück"),
+  A("Bearbeiten", "addAdjustment", "Einstellungsebene einfügen"),
   A("Bearbeiten", "trimStart", "Anfang bis zur Abspielposition kürzen und nachrücken", "Q"),
   A("Bearbeiten", "trimEnd", "Ende bis zur Abspielposition kürzen und nachrücken", "W"),
   A("Bearbeiten", "extractRange", "Markierten Bereich (I/O) herausschneiden, Lücke schließen", "X"),
@@ -86,6 +87,7 @@ export const ACTIONS: ActionDef[] = [
 export const ALIASES: Record<string, string> = {
   play: "wiedergabe start stopp pause abspielen vorschau",
   split: "schneiden trennen teilen cut klinge zerschneiden",
+  addAdjustment: "adjustment layer korrektur farbkorrektur look ueber alles ebene",
   trimStart: "trimmen kuerzen anfang abschneiden q ripple",
   trimEnd: "trimmen kuerzen ende abschneiden w ripple",
   extractRange: "extrahieren bereich entfernen in out rausschneiden",

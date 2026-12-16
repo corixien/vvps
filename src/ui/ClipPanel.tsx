@@ -422,6 +422,7 @@ function GraphicParams({ p, info }: { p: ClipPanelProps; info: GraphicInfo }) {
 
 export function ClipPanel(p: ClipPanelProps) {
   const { clip, media, track, info, fps } = p;
+  const adjustment = media?.kind === "adjustment";
   const picture = track.kind === "video" && media?.kind !== "audio";
   const sound = !!media?.hasAudio;
   const timed = media?.kind === "video" || media?.kind === "audio";
@@ -482,7 +483,7 @@ export function ClipPanel(p: ClipPanelProps) {
     );
   };
 
-  const addable = EFFECTS.filter((e) => (e.group === "ton" ? sound : picture));
+  const addable = EFFECTS.filter((e) => (e.group === "ton" ? sound : picture) && !(adjustment && e.kind === "backdrop"));
   const effectItems = GROUPS.flatMap((group): Item[] => {
     const list = addable.filter((e) => e.group === group.id);
     if (!list.length) return [];
@@ -529,7 +530,17 @@ export function ClipPanel(p: ClipPanelProps) {
             <GraphicParams p={p} info={info} />
           </Section>
         )}
-        {picture && (
+        {adjustment && (
+          <Section id="adjust" title="Ebene" reset={reset(p, ["opacity"])}>
+            <Prop p={p} prop="opacity" />
+            <div className="prop">
+              <span className="prop-label">Mischen</span>
+              <Select value={clip.blend} options={BLENDS} onChange={(blend) => set({ blend })} />
+            </div>
+            <p className="hint">Farbe und Effekte dieser Ebene gelten für alles, was darunter liegt.</p>
+          </Section>
+        )}
+        {picture && !adjustment && (
           <Section id="motion" title="Bewegung" reset={reset(p, ["x", "y", "scale", "rotation", "opacity"])}>
             {["x", "y", "scale", "rotation", "opacity"].map((prop) => (
               <Prop key={prop} p={p} prop={prop} />
@@ -563,7 +574,7 @@ export function ClipPanel(p: ClipPanelProps) {
             )}
           </Section>
         )}
-        {picture && (
+        {picture && !adjustment && (
           <Section id="crop" title="Zuschneiden" closed reset={reset(p, ["cropLeft", "cropTop", "cropRight", "cropBottom"])}>
             {["cropLeft", "cropTop", "cropRight", "cropBottom"].map((prop) => (
               <Prop key={prop} p={p} prop={prop} />
@@ -616,7 +627,7 @@ export function ClipPanel(p: ClipPanelProps) {
             {(close) => <MenuList items={effectItems} close={close} />}
           </Dropdown>
         </Section>
-        {picture && (
+        {picture && !adjustment && (
           <Section id="transition" title="Übergänge" closed={!clip.transition && !clip.transitionOut}>
             {transitionBlock("in", clip.transition ?? (touchesBefore ? track.clips[index - 1]!.transitionOut : null), touchesBefore)}
             {transitionBlock("out", clip.transitionOut ?? (touchesAfter ? track.clips[index + 1]!.transition : null), touchesAfter)}
