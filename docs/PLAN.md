@@ -101,3 +101,22 @@ Fenster, Ducking ab Clip-Anfang, Stummel nach „Pausen schneiden“, lange Tite
 kein Einrasten beim Ablegen aus der Medienliste, Spurhintergründe und Lineal beim Zoomen,
 Lautstärkeregler unter dem Höhen-Griff, `add_clip` in Claudes Anleitung als Werkzeug beschrieben.
 Wünsche aus den Berichten sind noch zu entscheiden.
+
+## Festgelegt nach der Testrunde (16.12.2026)
+
+Gebaut wird in Etappen, je ein Commit; danach Bibliothek (Sounds, Musik, Vorlagen), mehr Animationen und
+Übergänge, dann das Gespräch übers Training an Videos.
+
+1. Timeline: Klick auf einen Clip versetzt die Abspielposition nicht mehr; Ton landet auf freier Tonspur an der
+   Abspielposition; der Verlauf nennt, was geändert wurde. Titel: weicher Schatten nur hinter der Schrift statt
+   Abdunkelung des ganzen Bilds. LUT-Datei auswählen statt tippen; kleine Hochformat-Größen und In/Out im
+   Export; Meldungen verschwinden von selbst.
+2. Größe skaliert um die Mitte der Grafik; Titel und Bauchbinde passen zu 9:16; Hereinfliegen von rechts und
+   oben, Ausfliegen. Ducking mit Stärke und mehreren Sprachspuren; Suchen/Ersetzen in Untertiteln;
+   Spracherkennung mit Laufzeit und Abbrechen.
+3. In/Out herausschneiden (mit und ohne Nachrücken), Kürzen bis zur Abspielposition mit Q und W, Bild und Ton
+   verknüpft wie in Premiere (zusammen verschieben und löschen, mit Alt nur eine Seite).
+4. Beat-Erkennung: Striche auf dem Musikclip, Einrasten darauf, Raster-Start verschiebbar, Werkzeug für Claude.
+5. Einstellungsebene: ein Clip, dessen Effekte für alles darunter gelten.
+6. Claude-Chat: Statuszeile mit Stopp, Schnellaktionen (legen Text ins Feld), „Auswahl“ und „Bild an Claude“,
+   Bilder per Strg+V, breiteres Terminal, Änderungen in Klartext.
