@@ -280,9 +280,10 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
         }
         "duck_music" => {
             start();
-            let voice = match args["voice"].as_str() {
-                Some(v) => v.to_string(),
-                None => voice_track(app, &Value::Null)?,
+            let voice: Vec<String> = match &args["voice"] {
+                Value::Array(list) => list.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+                Value::String(v) => vec![v.clone()],
+                _ => vec![voice_track(app, &Value::Null)?],
             };
             did(editor::duck(app, string("music")?, &voice, number("level").unwrap_or(0.25))?)
         }
@@ -309,6 +310,10 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
         "export_status" => {
             let status = editor::export_status(app);
             text(serde_json::to_string(&status).map_err(|e| e.to_string())?)
+        }
+        "cancel_transcribe" => {
+            crate::speech::cancel();
+            text("Spracherkennung abgebrochen".into())
         }
         "import_lut" => {
             let name = editor::import_lut(app, &Path::new(string("path")?).display().to_string())?;

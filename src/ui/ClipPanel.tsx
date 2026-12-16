@@ -2,6 +2,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useState, type ReactNode } from "react";
 import { call, run } from "../core";
+import { middles } from "../engine/bounds";
 import { commandsFor, localFrame, type Change, type Draft } from "../engine/draft";
 import { effectInfo, EFFECTS, GROUPS, hasPicture, type ParamInfo } from "../engine/effects";
 import type { GraphicInfo } from "../engine/graphics";
@@ -146,10 +147,29 @@ function CurveToggle({ p, prop, label }: { p: ClipPanelProps; prop: string; labe
 const current = (p: ClipPanelProps, prop: string) =>
   valueAt(p.clip.keys[prop], localFrame(p.clip, p.frame), (p.clip as unknown as Record<string, number>)[prop]!);
 
-const send = (p: ClipPanelProps, change: Change) =>
-  void run(...commandsFor(p.clip, change, p.frame, p.fps)).finally(() => p.preview(null));
+/**
+ * A graphic grows and turns around the middle of what it draws, not the middle of the picture:
+ * size and angle get the position that keeps that middle where it is. Curves are left alone.
+ */
+function aroundItself(p: ClipPanelProps, change: Change): Change {
+  const m = middles.get(p.clip.id);
+  const props = change.props;
+  if (!m || !props || !p.clip.media.startsWith("g:") || (props.scale === undefined && props.rotation === undefined)) return change;
+  if (["x", "y", "scale", "rotation"].some((prop) => p.clip.keys[prop]?.length)) return change;
+  const { x, y, scale, rotation } = p.clip;
+  // In picture widths, so turning does not squash.
+  const offset = (s: number, angle: number) => {
+    const [ox, oy, a] = [(m.x - 0.5) * s, (m.y - 0.5) * s * m.aspect, (angle * Math.PI) / 180];
+    return [ox * Math.cos(a) - oy * Math.sin(a), ox * Math.sin(a) + oy * Math.cos(a)] as const;
+  };
+  const [was, now] = [offset(scale, rotation), offset(props.scale ?? scale, props.rotation ?? rotation)];
+  return { ...change, props: { ...props, x: x + was[0] - now[0], y: y + (was[1] - now[1]) / m.aspect } };
+}
 
-const show = (p: ClipPanelProps, change: Change) => p.preview({ clip: p.clip.id, ...change });
+const send = (p: ClipPanelProps, change: Change) =>
+  void run(...commandsFor(p.clip, aroundItself(p, change), p.frame, p.fps)).finally(() => p.preview(null));
+
+const show = (p: ClipPanelProps, change: Change) => p.preview({ clip: p.clip.id, ...aroundItself(p, change) });
 
 /** One animatable property of the clip. */
 function Prop({ p, prop }: { p: ClipPanelProps; prop: string }) {
@@ -197,6 +217,10 @@ function animations(p: ClipPanelProps): Item[] {
     label,
     run: () => void run(...commands),
   });
+  // Flying in ends where the clip is, flying out starts there.
+  const [x, y] = [current(p, "x"), current(p, "y")];
+  const flyIn = (label: string, prop: "x" | "y", away: number, rest: number, ease = "out") => apply(label, keys(prop, [{ at: 0, value: away, ease }, { at: entry, value: rest }]));
+  const flyOut = (label: string, prop: "x" | "y", rest: number, away: number) => apply(label, keys(prop, [{ at: end - entry, value: rest, ease: "in" }, { at: end, value: away }]));
   const pan = Math.max(scale, 1.2);
   const entry = Math.min(0.6, end / 3);
   const here = Math.min(Math.max(0, localFrame(clip, frame) / fps), Math.max(0, end - 0.3));
@@ -212,9 +236,18 @@ function animations(p: ClipPanelProps): Item[] {
     apply("Schneller Punch-in", keys("scale", [{ at: here, value: scale, ease: "out" }, { at: here + 0.25, value: scale * 1.2 }])),
     "line",
     { heading: "Am Anfang" },
-    apply("Von links hereinfliegen", keys("x", [{ at: 0, value: -1, ease: "out" }, { at: entry, value: 0 }])),
-    apply("Von unten hereinfliegen", keys("y", [{ at: 0, value: 1, ease: "back" }, { at: entry, value: 0 }])),
+    flyIn("Von links hereinfliegen", "x", -1, x),
+    flyIn("Von rechts hereinfliegen", "x", 1, x),
+    flyIn("Von oben hereinfliegen", "y", -1, y, "back"),
+    flyIn("Von unten hereinfliegen", "y", 1, y, "back"),
     apply("Aufploppen", keys("scale", [{ at: 0, value: 0.01, ease: "back" }, { at: entry, value: scale }])),
+    "line",
+    { heading: "Am Ende" },
+    flyOut("Nach links hinausfliegen", "x", x, -1),
+    flyOut("Nach rechts hinausfliegen", "x", x, 1),
+    flyOut("Nach oben hinausfliegen", "y", y, -1),
+    flyOut("Nach unten hinausfliegen", "y", y, 1),
+    apply("Wegschrumpfen", keys("scale", [{ at: end - entry, value: scale, ease: "in" }, { at: end, value: 0.01 }])),
     "line",
     { label: "Bewegung entfernen", run: () => void run(keys("x", []), keys("y", []), keys("scale", []), keys("rotation", [])) },
   ];

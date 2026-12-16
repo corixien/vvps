@@ -69,6 +69,8 @@ export function App() {
   const [panelWidth, setPanelWidth] = useStored("panelWidth", 304);
   const [curveHeight, setCurveHeight] = useStored("curveHeight", 240);
   const [snapOn, setSnapOn] = useStored("snap", true);
+  /** How loud the music stays under speech. */
+  const [duckLevel, setDuckLevel] = useStored("duckLevel", 0.25);
   const [trackSize, setTrackSize] = useStored<TrackSize>("trackSize", "m");
   const [quality, setQuality] = useStored<Quality>("previewQuality", "auto");
   const [overlays, setOverlays] = useStored<Record<string, boolean>>("overlays", {});
@@ -717,7 +719,18 @@ export function App() {
         ? [
             "line" as const,
             { heading: "Diese Spur leiser, solange gesprochen wird" },
-            ...voices.map((v) => ({ label: `auf ${v.name || v.id}`, run: () => void call("duck", { music: track.id, voice: v.id, level: 0.25 }) })),
+            ...voices.map((v) => ({ label: `auf ${v.name || v.id}`, run: () => void call("duck", { music: track.id, voice: [v.id], level: duckLevel }) })),
+            ...(voices.length > 1 ? [{ label: "auf alle Sprachspuren", run: () => void call("duck", { music: track.id, voice: voices.map((v) => v.id), level: duckLevel }) }] : []),
+            ...([[0.5, "Leicht leiser (50 %)"], [0.25, "Deutlich leiser (25 %)"], [0.1, "Fast still (10 %)"]] as const).map(([level, label]) => ({
+              label,
+              checked: duckLevel === level,
+              run: () => setDuckLevel(level),
+            })),
+            {
+              label: "Lautstärke-Keyframes entfernen",
+              disabled: !track.clips.some((c) => c.keys.volume),
+              run: () => void run(...track.clips.filter((c) => c.keys.volume).map((c) => ({ cmd: "set_keys", clip: c.id, prop: "volume", keys: [] }))),
+            },
           ]
         : []),
       "line",

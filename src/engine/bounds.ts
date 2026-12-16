@@ -25,6 +25,9 @@ export function boundsKey(view: View, project: Project): string {
 }
 
 /** The rectangle if it has been measured; null means the graphic draws nothing. */
+/** The middle of what a clip's graphic last drew, as a share of the picture, and the picture's height per width. */
+export const middles = new Map<string, { x: number; y: number; aspect: number }>();
+
 export function knownBounds(key: string): Rect | null | undefined {
   return known.get(key);
 }

@@ -1,5 +1,8 @@
 //! Speech recognition with the official whisper.cpp program, kept in `~/.vvps`.
 
+use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -120,6 +123,23 @@ pub fn install(item: &str, progress: &dyn Fn(f64)) -> Result<(), String> {
     run(unpack)?;
     let _ = std::fs::remove_file(zip);
     Ok(())
+}
+
+static RUNNING: Mutex<Option<Child>> = Mutex::new(None);
+static CANCELLED: AtomicBool = AtomicBool::new(false);
+pub const STOPPED: &str = "Spracherkennung abgebrochen";
+
+/// Stops the recognition that is running, if any.
+pub fn cancel() {
+    CANCELLED.store(true, Ordering::SeqCst);
+    if let Some(child) = RUNNING.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+        let _ = child.kill();
+    }
+}
+
+/// A new recognition may run again.
+pub fn begin() {
+    CANCELLED.store(false, Ordering::SeqCst);
 }
 
 fn percent(line: &str) -> Option<f64> {
@@ -298,8 +318,11 @@ pub fn transcribe(
     }
     command.stdout(Stdio::null()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|e| format!("Whisper lässt sich nicht starten: {e}"))?;
+    let errors = child.stderr.take();
+    // Kept where `cancel` can reach it while this thread reads what Whisper says.
+    *RUNNING.lock().unwrap_or_else(|p| p.into_inner()) = Some(child);
     let mut tail = String::new();
-    if let Some(errors) = child.stderr.take() {
+    if let Some(errors) = errors {
         for line in BufReader::new(errors).lines().map_while(Result::ok) {
             match percent(&line) {
                 Some(p) => progress(p / 100.0),
@@ -307,7 +330,15 @@ pub fn transcribe(
             }
         }
     }
-    if !child.wait().map_err(|e| e.to_string())?.success() {
+    let finished = RUNNING.lock().unwrap_or_else(|p| p.into_inner()).take();
+    let ok = match finished {
+        Some(mut child) => child.wait().map_err(|e| e.to_string())?.success(),
+        None => false,
+    };
+    if CANCELLED.load(Ordering::SeqCst) {
+        return Err(STOPPED.into());
+    }
+    if !ok {
         return Err(format!("Spracherkennung fehlgeschlagen: {tail}"));
     }
     let bytes = std::fs::read(work.join("speech.json")).map_err(|e| e.to_string())?;

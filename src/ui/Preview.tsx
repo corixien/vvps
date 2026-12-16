@@ -1,6 +1,6 @@
 /** The picture with its guides and drag handles, and the transport below it. */
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { boundsKey, isMeasuring, knownBounds, request, type Rect } from "../engine/bounds";
+import { boundsKey, isMeasuring, knownBounds, middles, request, type Rect } from "../engine/bounds";
 import { fitSize } from "../engine/compositor";
 import { commandsFor, type Draft } from "../engine/draft";
 import { layersAt, timecode, viewsOf, type View } from "../engine/timeline";
@@ -225,7 +225,11 @@ export function Preview(p: Props) {
     else if (!isMeasuring(key) && !lastDrawn.current.has(v.clip.id)) return null;
     return lastDrawn.current.get(v.clip.id) ?? null;
   };
-  const boxFor = (v: View) => boxOf(project, v, drawnOf(v));
+  const boxFor = (v: View) => {
+    const drawn = drawnOf(v);
+    if (drawn) middles.set(v.clip.id, { x: (drawn.x + drawn.w / 2) / W, y: (drawn.y + drawn.h / 2) / H, aspect: H / W });
+    return boxOf(project, v, drawn);
+  };
   const box = active && !trackOf(active.clip.id)?.locked ? boxFor(active) : null;
 
   /** Pointer position in project pixels. */

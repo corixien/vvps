@@ -105,6 +105,7 @@ fn main() {
             api::transcribe,
             api::find_pauses,
             api::duck,
+            api::cancel_transcribe,
             api::freeze_frame,
             api::reverse_clip,
             api::relink_media,

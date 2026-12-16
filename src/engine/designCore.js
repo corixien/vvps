@@ -78,8 +78,8 @@
         portrait: { dx: 98, dy: -380 },
       });
       out.push(panel);
-      out.push(text({ id: "name", name: "Name", parent: "panel", text: "{name}", size: 62, weight: 700, color: L.text, dx: 38, dy: 20, w: 0, fit: true, maxWr: 0.7, shadow: L.shadow, anim: { kind: "left", delay: 0.34, dur: 0.5, dist: 50 } }));
-      out.push(text({ id: "zusatz", name: "Zusatz", parent: "name", text: "{zusatz}", font: "body", size: 38, weight: 450, color: L.sub, alpha: L.subAlpha, ay: 1, dy: 6, shadow: L.shadow, showIf: "zusatz", anim: { kind: "left", delay: 0.44, dur: 0.5, dist: 50 } }));
+      out.push(text({ id: "name", name: "Name", parent: "panel", text: "{name}", size: 62, weight: 700, color: L.text, dx: 38, dy: 20, w: 0, fit: true, maxWr: 0.7, shadow: L.shadow, anim: { kind: "left", delay: 0.34, dur: 0.5, dist: 50 }, portrait: { size: 76 } }));
+      out.push(text({ id: "zusatz", name: "Zusatz", parent: "name", text: "{zusatz}", font: "body", size: 38, weight: 450, color: L.sub, alpha: L.subAlpha, ay: 1, dy: 6, shadow: L.shadow, showIf: "zusatz", anim: { kind: "left", delay: 0.44, dur: 0.5, dist: 50 }, portrait: { size: 50 } }));
       if (L.mark === "bar") out.push(rect({ id: "mark", name: "Balken", parent: "panel", ax: 0, ay: 0.5, dx: -14, px: 0, py: 0.5, w: 14, fitH: { to: ["panel"], pad: 0 }, fill: "@accent", radius: 7, anim: { kind: "growY", delay: 0, dur: 0.3 } }));
       if (L.mark === "dot") out.push(make("ellipse", { id: "mark", name: "Punkt", parent: "panel", ax: 0, ay: 0, dx: -10, dy: -10, w: 24, h: 24, fill: "@accent", anim: { kind: "pop", delay: 0.3, dur: 0.4 } }));
       if (L.mark === "underline") out.push(rect({ id: "mark", name: "Linie", parent: "name", ax: 0, ay: 1, dy: 74, w: 160, h: 8, fill: "@accent", radius: tk.radius > 10 ? 4 : 0, anim: { kind: "wipe", delay: 0.3, dur: 0.6 } }));
@@ -92,7 +92,7 @@
       const out = [];
       // Only the ground behind the words is darkened: the title keeps its own size and can be moved.
       out.push(make("shade", { id: "dim", name: "Schatten hinter dem Text", around: ["titel", "untertitel"], pad: 90, alpha: 0.62, anim: { kind: "fade", delay: 0, dur: 0.5 } }));
-      out.push(text({ id: "titel", name: "Titel", text: "{titel}", ax: 0.5, ay: 0.5, px: 0.5, py: 1, dy: -10, wr: 0.84, size: 150, weight: 750, color: "@text", align: "center", shadow: true, reveal: "words", stagger: 0.09, lineH: 1.1, anim: { kind: "none", delay: 0.1, dur: 0.7 } }));
+      out.push(text({ id: "titel", name: "Titel", text: "{titel}", ax: 0.5, ay: 0.5, px: 0.5, py: 1, dy: -10, wr: 0.84, size: 150, weight: 750, color: "@text", align: "center", shadow: true, reveal: "words", stagger: 0.09, lineH: 1.1, anim: { kind: "none", delay: 0.1, dur: 0.7 }, portrait: { size: 118, wr: 0.86 } }));
       if (L.mark !== "none") out.push(rect({ id: "mark", name: "Balken", ax: 0.5, ay: 0.5, px: 0.5, dy: 30, w: 180, h: 14, fill: "@accent", radius: Math.min(7, tk.radius), anim: { kind: "wipe", delay: 0.35, dur: 0.8 } }));
       out.push(text({ id: "untertitel", name: "Untertitel", text: "{untertitel}", font: "body", ax: 0.5, ay: 0.5, px: 0.5, dy: 70, wr: 0.82, size: 58, weight: 450, color: "@muted", align: "center", fit: true, shadow: true, showIf: "untertitel", anim: { kind: "up", delay: 0.55, dur: 0.5, dist: 24 } }));
       return out;

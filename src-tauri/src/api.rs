@@ -199,8 +199,13 @@ pub async fn find_pauses(app: AppHandle, track: String, min: f64, pad: f64, thre
 }
 
 #[tauri::command]
-pub async fn duck(app: AppHandle, music: String, voice: String, level: f64) -> Result<String, String> {
+pub async fn duck(app: AppHandle, music: String, voice: Vec<String>, level: f64) -> Result<String, String> {
     editor::duck(&app, &music, &voice, level)
+}
+
+#[tauri::command]
+pub fn cancel_transcribe() {
+    crate::speech::cancel();
 }
 
 #[tauri::command]

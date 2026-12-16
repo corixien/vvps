@@ -39,6 +39,14 @@ export function CaptionPanel({ project, frame, job, seek }: { project: Project; 
   const [language, setLanguage] = useState(() => stored("speechLanguage", "auto"));
   const [vocabulary, setVocabulary] = useState(() => stored("speechVocabulary", ""));
   const [track, setTrack] = useState("");
+  const [find, setFind] = useState("");
+  const [replace, setReplace] = useState("");
+  const swap = () => {
+    if (!find.trim()) return;
+    void run({ cmd: "replace_captions", find, replace }).then((said) => {
+      if (said) setFind("");
+    });
+  };
   const fps = project.fps;
   const busy = job.state === "running";
   const style = project.captionStyle;
@@ -100,6 +108,11 @@ export function CaptionPanel({ project, frame, job, seek }: { project: Project; 
           <span>
             {job.what === "install" ? "Wird geladen" : "Höre zu"} {Math.round(job.progress * 100)} %
           </span>
+          {job.what === "transcribe" && (
+            <button type="button" onClick={() => void call("cancel_transcribe")}>
+              Abbrechen
+            </button>
+          )}
         </div>
       ) : missing.length ? (
         <button type="button" className="primary" onClick={() => void install()}>
@@ -139,6 +152,14 @@ export function CaptionPanel({ project, frame, job, seek }: { project: Project; 
               <ColorPicker value={style.accent} commit={(accent) => set({ accent })} />
             </div>
           )}
+          <div className="heading">Suchen und ersetzen</div>
+          <div className="replace" onKeyDown={(e) => e.key === "Enter" && swap()}>
+            <input value={find} placeholder="Falsch geschrieben" aria-label="Suchen" onChange={(e) => setFind(e.target.value)} />
+            <input value={replace} placeholder="Richtig" aria-label="Ersetzen durch" onChange={(e) => setReplace(e.target.value)} />
+            <button type="button" disabled={!find.trim()} onClick={swap}>
+              Alle ersetzen
+            </button>
+          </div>
           <div className="heading">Text ({captions.length})</div>
           <ul className="caption-list">
             {captions.map((c, i) => (

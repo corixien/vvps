@@ -746,6 +746,7 @@ pub fn transcribe(app: &AppHandle, track: Option<String>, model: &str, language:
         let store = lock(&editor.store);
         (store.dir.clone(), speech_sources(&store.project, track.as_deref())?)
     };
+    speech::begin();
     start_job(app, "transcribe", move |app| {
         let editor = self::editor(app);
         let count = sources.len() as f64;
@@ -854,33 +855,36 @@ pub fn find_pauses(app: &AppHandle, track: &str, min: f64, pad: f64, threshold: 
 }
 
 /// Writes volume keyframes so the music steps back while someone speaks.
-pub fn duck(app: &AppHandle, music: &str, voice: &str, level: f64) -> Result<String, String> {
+pub fn duck(app: &AppHandle, music: &str, voices: &[String], level: f64) -> Result<String, String> {
     let editor = editor(app);
     let project = lock(&editor.store).project.clone();
     let fps = project.timeline.fps;
     let secs = |f: u32| f as f64 / fps as f64;
-    let voices = project.timeline.tracks.iter().find(|t| t.id == voice).ok_or("die Sprachspur gibt es nicht")?;
-    let quiet = silent_ranges(&project, voice, 0.5, None)?;
     // Speech is what remains of the voice clips when the silences are taken out.
     let mut speech: Vec<Range> = Vec::new();
-    // A clip whose sound is turned off (say, after putting the sound on its own track) says nothing.
-    for clip in voices.clips.iter().filter(|c| c.volume > 0.0 || c.keys.contains_key("volume")) {
-        let (mut at, end) = (secs(clip.start), secs(clip.end()));
-        let begin = at;
-        for q in quiet.iter().filter(|q| q.to > begin && q.from < end) {
-            if q.from - at > 0.15 {
-                speech.push(Range { from: at, to: q.from });
+    for voice in voices {
+        let track = project.timeline.tracks.iter().find(|t| &t.id == voice).ok_or_else(|| format!("Sprachspur {voice} gibt es nicht"))?;
+        let quiet = silent_ranges(&project, voice, 0.5, None)?;
+        // A clip whose sound is turned off (say, after putting the sound on its own track) says nothing.
+        for clip in track.clips.iter().filter(|c| c.volume > 0.0 || c.keys.contains_key("volume")) {
+            let (mut at, end) = (secs(clip.start), secs(clip.end()));
+            let begin = at;
+            for q in quiet.iter().filter(|q| q.to > begin && q.from < end) {
+                if q.from - at > 0.15 {
+                    speech.push(Range { from: at, to: q.from });
+                }
+                at = q.to;
             }
-            at = q.to;
-        }
-        if end - at > 0.15 {
-            speech.push(Range { from: at, to: end });
+            if end - at > 0.15 {
+                speech.push(Range { from: at, to: end });
+            }
         }
     }
+    speech.sort_by(|a, b| a.from.total_cmp(&b.from));
     let mut merged: Vec<Range> = Vec::new();
     for s in speech {
         match merged.last_mut() {
-            Some(last) if s.from - last.to < 1.2 => last.to = s.to,
+            Some(last) if s.from - last.to < 1.2 => last.to = last.to.max(s.to),
             _ => merged.push(s),
         }
     }

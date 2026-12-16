@@ -249,6 +249,11 @@ pub enum Command {
         /// Seconds; moves the marker.
         at: Option<f64>,
     },
+    /// Replaces a word or phrase in all subtitles, whatever its case ("vvps" also finds "VVPS").
+    ReplaceCaptions {
+        find: String,
+        replace: String,
+    },
     RemoveMarker {
         id: String,
     },
@@ -573,6 +578,27 @@ fn keep_inside_source(project: &Project, clip: &mut Clip) -> Result<(), String> 
 
 /// Applies one command and says in a short sentence what happened.
 /// What an undo step is called in the history list.
+/// `text` with every `find` swapped for `replace`, ignoring upper and lower case; None if it does not occur.
+fn replaced(text: &str, find: &str, replace: &str) -> Option<String> {
+    let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let hay: Vec<char> = text.chars().collect();
+    let needle: Vec<char> = find.chars().map(lower).collect();
+    let mut out = String::new();
+    let mut at = 0;
+    let mut hit = false;
+    while at < hay.len() {
+        if at + needle.len() <= hay.len() && hay[at..at + needle.len()].iter().map(|&c| lower(c)).eq(needle.iter().copied()) {
+            out.push_str(replace);
+            at += needle.len();
+            hit = true;
+        } else {
+            out.push(hay[at]);
+            at += 1;
+        }
+    }
+    hit.then_some(out)
+}
+
 /// How a clip is called in the history and in messages to the human.
 fn clip_name(project: &Project, id: &str) -> String {
     let Some(clip) = project.timeline.tracks.iter().flat_map(|t| &t.clips).find(|c| c.id == id) else { return "Clip".into() };
@@ -729,6 +755,7 @@ pub fn label(command: &Command) -> String {
         "UpdateMarker" => "Marker geändert",
         "RemoveMarker" => "Marker gelöscht",
         "SetRange" => "In/Out-Bereich",
+        "ReplaceCaptions" => "Untertitel: ersetzt",
         "AddCaption" | "SetCaption" | "RemoveCaption" | "ClearCaptions" | "SetCaptionStyle" => "Untertitel",
         "Group" => "Gruppiert",
         "Ungroup" => "Gruppe gelöst",
@@ -1555,6 +1582,31 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             caption.start = a.max(0.0);
             caption.end = b;
             Ok(format!("Untertitel {id} geändert"))
+        }
+        Command::ReplaceCaptions { find, replace } => {
+            let find = find.trim();
+            if find.is_empty() {
+                return Err("find: der Text, der gesucht wird".into());
+            }
+            let mut changed = 0;
+            for caption in &mut project.timeline.captions {
+                let Some(text) = replaced(&caption.text, find, &replace) else { continue };
+                changed += 1;
+                // Word times stay where each word changed on its own; a phrase across words loses them.
+                let words: Vec<_> = caption.words.iter().map(|w| replaced(&w.w, find, &replace).unwrap_or_else(|| w.w.clone())).collect();
+                if words.join(" ") == text {
+                    for (word, new) in caption.words.iter_mut().zip(words) {
+                        word.w = new;
+                    }
+                } else {
+                    caption.words.clear();
+                }
+                caption.text = text;
+            }
+            if changed == 0 {
+                return Err(format!("„{find}“ kommt in den Untertiteln nicht vor"));
+            }
+            Ok(format!("In {changed} Untertiteln ersetzt"))
         }
         Command::RemoveCaption { id } => {
             let before = project.timeline.captions.len();

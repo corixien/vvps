@@ -50,7 +50,7 @@ pub fn tools() -> Value {
              {cmd:\x27add_marker\x27, at, text}  {cmd:\x27update_marker\x27, id, text?, done?, at?}  {cmd:\x27remove_marker\x27, id}  {cmd:\x27set_range\x27, mark_in?, mark_out?, clear?, clear_in?, clear_out?}\n\
              GRUPPEN: {cmd:\x27group\x27, clips:[…]} (mindestens 2; Gruppen wandern, trennen und kopieren zusammen)  {cmd:\x27ungroup\x27, clips:[…]}\n\
              VIDEO-DESIGN (einheitliches Aussehen aller Vorlagen-Grafiken): {cmd:\x27set_design\x27, preset:\x27klar\x27|\x27zeitung\x27|\x27neon\x27|\x27mango\x27|\x27terminal\x27|\x27kino\x27|\x27sport\x27|\x27magazin\x27|\x27handschrift\x27|\x27pastell\x27} oder {cmd:\x27set_design\x27, design:null|{id, name, style:\x27balken\x27|\x27karte\x27|\x27kasten\x27|\x27linie\x27|\x27minimal\x27, colors:{bg, panel, text, muted, accent, accent2, onPanel, onAccent}, fonts:{heading, body}, radius, weight, upper, motion:{style:\x27weich\x27|\x27schnell\x27|\x27federnd\x27|\x27linear\x27, speed}}} – null = Standarddesign. Schriften: Inter, Montserrat, Space Grotesk, Oswald, Bebas Neue, Playfair Display, DM Serif Display, Lora, JetBrains Mono, Caveat oder Segoe UI Variable Display. Der Mensch bearbeitet Teile der Grafiken im Menü Video Design; get_project zeigt das Design.\n\
-             UNTERTITEL: {cmd:\x27set_caption\x27, id, text?, start?, end? (Verschiebung in s)}  {cmd:\x27add_caption\x27, at, end, text}  {cmd:\x27remove_caption\x27, id}  {cmd:\x27clear_captions\x27, media?}  {cmd:\x27set_caption_style\x27, look? (ruhig|box|wort), size?, y? (0 oben..1 unten), accent?, visible?}\n\
+             UNTERTITEL: {cmd:\x27set_caption\x27, id, text?, start?, end? (Verschiebung in s)}  {cmd:\x27add_caption\x27, at, end, text}  {cmd:\x27remove_caption\x27, id}  {cmd:\x27replace_captions\x27, find, replace} (Name oder Fachwort in allen Untertiteln, Groß/Klein egal)  {cmd:\x27clear_captions\x27, media?}  {cmd:\x27set_caption_style\x27, look? (ruhig|box|wort), size?, y? (0 oben..1 unten), accent?, visible?}\n\
              {cmd:\x27set_project\x27, name?, width?, height?, fps?} – z. B. 1080×1920 für Hochkant.",
             json!({"commands":{"type":"array","items":{"type":"object"},"minItems":1}}), &["commands"]),
         tool("import_media", "Dateien ins Projekt holen (absolute Pfade). copy:true kopiert sie in den Projektordner.",
@@ -74,8 +74,9 @@ pub fn tools() -> Value {
         tool("find_pauses", "Sprechpausen suchen und dem Menschen markieren, ohne zu schneiden. min: Mindestlänge in s (0.6), pad: Rest Stille je Seite (0.12), threshold: dB (sonst automatisch).",
             pauses.clone(), &[]),
         tool("cut_pauses", "Sprechpausen suchen und sofort herausschneiden (ein Rückgängig-Schritt).", pauses, &[]),
-        tool("duck_music", "Musik leiser, solange gesprochen wird (schreibt Lautstärke-Keyframes). music: Spur mit Musik, voice: Spur mit Sprache, level: Anteil während der Sprache (0.25).",
-            json!({"music":text,"voice":text,"level":number}), &["music"]),
+        tool("duck_music", "Musik leiser, solange gesprochen wird (schreibt Lautstärke-Keyframes). music: Spur mit Musik, voice: Spur mit Sprache oder Liste von Spuren, level: Anteil während der Sprache (0.25).",
+            json!({"music":text,"voice":{"type":["string","array"],"items":{"type":"string"}},"level":number}), &["music"]),
+        tool("cancel_transcribe", "Laufende Spracherkennung abbrechen.", json!({}), &[]),
         tool("freeze_frame", "Standbild: hält das Bild bei at (Sekunden) für duration an.",
             json!({"clip":text,"at":number,"duration":number}), &["clip","at"]),
         tool("reverse_clip", "Clip rückwärts abspielen (höchstens 90 s).", json!({"clip":text}), &["clip"]),
