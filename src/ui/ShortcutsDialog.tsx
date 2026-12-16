@@ -1,6 +1,7 @@
 /** All actions with their keys: search, add several keys per action, warn about double use. */
 import { useEffect, useMemo, useState } from "react";
-import { ACTIONS, comboOf, keysOf, labelOf, resetAll, setKeys, usage, useKeymap } from "../shortcuts";
+import { score } from "../fuzzy";
+import { ACTIONS, ALIASES, GESTURES, comboOf, keysOf, labelOf, resetAll, setKeys, usage, useKeymap } from "../shortcuts";
 import { Close, Plus, Reset } from "./Icons";
 import { Dialog } from "./Popups";
 
@@ -33,20 +34,31 @@ export function ShortcutsDialog({ close }: { close: () => void }) {
     return () => removeEventListener("keydown", press, true);
   }, [recording, map]);
 
-  const needle = query.trim().toLowerCase();
-  const rows = ACTIONS.filter((a) => {
-    const keys = keysOf(a.id, map);
-    if (onlyDouble && !keys.some((k) => (used.get(k)?.length ?? 0) > 1)) return false;
-    if (!needle) return true;
-    return a.label.toLowerCase().includes(needle) || a.group.toLowerCase().includes(needle) || keys.some((k) => k.toLowerCase().includes(needle));
-  });
+  // With a search the best matches come first; without one the list keeps its order.
+  const searching = query.trim() !== "";
+  // Weak matches next to a good one are only noise.
+  const scored = <T extends { id: string; group: string }>(items: T[], fields: (item: T) => [string, number][]) => {
+    const all = items.map((item, i) => ({ item, i, s: score(query, fields(item)) })).filter((r) => r.s > 0);
+    const best = Math.max(0, ...all.map((r) => r.s));
+    return all.filter((r) => !searching || r.s >= best * 0.4);
+  };
+  const ranked = <T extends { id: string; group: string }>(items: T[], fields: (item: T) => [string, number][]) =>
+    scored(items, fields)
+      .sort((a, b) => (searching ? b.s - a.s : 0) || a.i - b.i)
+      .map((r) => r.item);
+  const rows = ranked(
+    ACTIONS.filter((a) => !onlyDouble || keysOf(a.id, map).some((k) => (used.get(k)?.length ?? 0) > 1)),
+    (a) => [[a.label, 1], [keysOf(a.id, map).join(" "), 1], [ALIASES[a.id] ?? "", 0.8], [a.group, 0.5]],
+  );
+  const gestures = onlyDouble ? [] : ranked(GESTURES, (g) => [[g.label, 1], [g.keys, 1], [g.words ?? "", 0.8], [g.group, 0.5]]);
   const groups = [...new Set(rows.map((r) => r.group))];
+  const gestureGroups = [...new Set(gestures.map((g) => g.group))];
   const changed = Object.keys(map).length;
 
   return (
     <Dialog title="Tastenkürzel" close={close} wide>
       <div className="keys-top">
-        <input autoFocus type="search" placeholder="Suchen: Name oder Taste, z. B. „teilen“ oder „Strg+Z“" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Suchen" />
+        <input autoFocus type="search" placeholder="Suchen, auch ungefähr: „schneiden“, „zoomen“, „Strg+Z“" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Suchen" />
         <button type="button" className={onlyDouble ? "on" : ""} disabled={!doubles.length && !onlyDouble} onClick={() => setOnlyDouble(!onlyDouble)} data-tip="Nur Tasten zeigen, die doppelt belegt sind">
           Doppelt belegt{doubles.length ? ` (${doubles.length})` : ""}
         </button>
@@ -60,7 +72,7 @@ export function ShortcutsDialog({ close }: { close: () => void }) {
         </p>
       )}
       <div className="keys-list">
-        {groups.length === 0 && <p className="muted">Nichts gefunden.</p>}
+        {groups.length === 0 && gestureGroups.length === 0 && <p className="muted">Nichts gefunden. Versuch ein anderes Wort, zum Beispiel „teilen“, „zoomen“ oder eine Taste.</p>}
         {groups.map((group) => (
           <section key={group}>
             <h3>{group}</h3>
@@ -99,6 +111,24 @@ export function ShortcutsDialog({ close }: { close: () => void }) {
                   </div>
                 );
               })}
+          </section>
+        ))}
+        {gestureGroups.map((group) => (
+          <section key={group}>
+            <h3>{group}</h3>
+            {gestures
+              .filter((g) => g.group === group)
+              .map((g) => (
+                <div className="key-row" key={g.id}>
+                  <span className="what">{g.label}</span>
+                  <span className="chips">
+                    <span className="keycap fixed" data-tip="Mausgeste: lässt sich nicht umbelegen">
+                      {g.keys}
+                    </span>
+                  </span>
+                  <span />
+                </div>
+              ))}
           </section>
         ))}
       </div>

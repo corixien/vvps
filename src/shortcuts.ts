@@ -78,6 +78,66 @@ export const ACTIONS: ActionDef[] = [
   A("Programm", "startPage", "Startseite öffnen"),
 ];
 
+/** Other words people use for an action, so the search finds it without knowing its name. */
+export const ALIASES: Record<string, string> = {
+  play: "wiedergabe start stopp pause abspielen vorschau",
+  split: "schneiden trennen teilen cut klinge zerschneiden",
+  delete: "entfernen loeschen weg wegwerfen",
+  rippleDelete: "luecke schliessen entfernen ripple",
+  undo: "zurueck rueckgaengig zuruecknehmen",
+  redo: "wiederholen vorwaerts",
+  zoomIn: "zoomen lupe vergroessern breiter reinzoomen",
+  zoomOut: "zoomen lupe verkleinern schmaler rauszoomen",
+  zoomFit: "alles zeigen sichtbar passen",
+  trackSize: "hoehe spuren groesse zoomen",
+  duplicate: "kopie klonen",
+  detachAudio: "ton trennen audio abloesen",
+  freezeFrame: "standbild einfrieren pause bild",
+  reverseClip: "rueckwaerts umkehren",
+  marker: "notiz anmerkung kommentar zeitmarke",
+  markIn: "anfang bereich start",
+  markOut: "ende bereich stopp",
+  export: "rendern speichern ausgeben video",
+  import: "laden hinzufuegen oeffnen datei medien",
+  design: "stil farben schriften",
+  shortcuts: "tasten kuerzel belegung",
+  snap: "magnet einrasten fangen",
+  curves: "keyframes animation kurve",
+  theme: "dunkel hell modus farbschema",
+  fullscreen: "vollbild gross",
+};
+
+/** Mouse actions with a key held down. They are fixed, but listed and searchable like the keys. */
+export interface Gesture {
+  id: string;
+  group: string;
+  label: string;
+  keys: string;
+  words?: string;
+}
+
+export const GESTURES: Gesture[] = [
+  { id: "wheelZoom", group: "Timeline mit der Maus", label: "In die Breite zoomen, um den Mauszeiger", keys: "Strg+Mausrad", words: "zoomen vergroessern verkleinern breite zeit lupe" },
+  { id: "wheelHeight", group: "Timeline mit der Maus", label: "Höhe zoomen: Spuren höher und niedriger", keys: "Alt+Mausrad", words: "zoomen hoehe spurhoehe groesse spuren strecken" },
+  { id: "wheelSide", group: "Timeline mit der Maus", label: "Nach links und rechts verschieben", keys: "Umschalt+Mausrad", words: "scrollen schieben seitlich horizontal" },
+  { id: "wheelUp", group: "Timeline mit der Maus", label: "Spuren hoch und runter scrollen", keys: "Mausrad", words: "scrollen vertikal" },
+  { id: "headEdge", group: "Timeline mit der Maus", label: "Spur höher oder niedriger: obere oder untere Kante des Spurkopfs ziehen", keys: "Ziehen", words: "spurhoehe strecken groesse" },
+  { id: "headReset", group: "Timeline mit der Maus", label: "Spurhöhe zurücksetzen", keys: "Doppelklick auf die Kante", words: "standard" },
+  { id: "pickMore", group: "Auswahl mit der Maus", label: "Clip zur Auswahl hinzufügen oder abwählen", keys: "Strg+Klick", words: "mehrere markieren" },
+  { id: "pickMore2", group: "Auswahl mit der Maus", label: "Clip zur Auswahl hinzufügen oder abwählen", keys: "Umschalt+Klick", words: "mehrere markieren" },
+  { id: "boxMore", group: "Auswahl mit der Maus", label: "Auswahl mit dem Rahmen erweitern statt ersetzen", keys: "Strg+Ziehen", words: "aufziehen rahmen markieren" },
+  { id: "boxMore2", group: "Auswahl mit der Maus", label: "Auswahl mit dem Rahmen erweitern statt ersetzen", keys: "Umschalt+Ziehen", words: "aufziehen rahmen markieren" },
+  { id: "noSnap", group: "Clips ziehen und kürzen", label: "Beim Ziehen nicht einrasten", keys: "Alt+Ziehen", words: "magnet fangen" },
+  { id: "ripple", group: "Clips ziehen und kürzen", label: "Kürzen und die Lücke schließen (Ripple)", keys: "Umschalt+Clip-Rand ziehen", words: "trimmen strecken verkuerzen nachrutschen" },
+  { id: "roll", group: "Clips ziehen und kürzen", label: "Schnitt zwischen zwei Clips verschieben (Roll)", keys: "Strg+Anfang des Clips ziehen", words: "trimmen rolle" },
+  { id: "fade", group: "Clips ziehen und kürzen", label: "Ein- und Ausblenden: Griff am Clip-Rand ziehen", keys: "Ziehen", words: "blende fade einblenden ausblenden" },
+  { id: "previewNoSnap", group: "Vorschau", label: "Beim Verschieben nicht in der Mitte einrasten", keys: "Strg+Ziehen", words: "magnet mitte" },
+  { id: "previewSteps", group: "Vorschau", label: "Drehen in 15°-Schritten", keys: "Umschalt+Drehgriff ziehen", words: "rotieren winkel" },
+  { id: "previewPick", group: "Vorschau", label: "Obersten Clip an der Klickstelle wählen und ziehen", keys: "Klick", words: "auswaehlen verschieben" },
+  { id: "curveTime", group: "Kurven-Editor", label: "Punkt nur in der Höhe ziehen (Zeit bleibt)", keys: "Umschalt+Ziehen", words: "keyframe wert" },
+  { id: "curveValue", group: "Kurven-Editor", label: "Punkt nur in der Zeit ziehen (Wert bleibt)", keys: "Strg+Ziehen", words: "keyframe zeit" },
+];
+
 const NAMES: Record<string, string> = {
   " ": "Leertaste",
   ArrowLeft: "Pfeil links",

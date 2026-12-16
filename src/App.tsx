@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { call, fail, onError, run } from "./core";
+import { call, fail, onError, run, stateApplied } from "./core";
 import { Compositor } from "./engine/compositor";
 import { applyDraft, type Draft } from "./engine/draft";
 import { graphicFor, type GraphicInfo } from "./engine/graphics";
@@ -159,6 +159,7 @@ export function App() {
       const before = current.current;
       current.current = next;
       setState(next);
+      stateApplied();
       if (before && before.file !== next.file) {
         setSelected([]);
         setPlaying(false);
@@ -497,6 +498,8 @@ export function App() {
   const group = () => selected.length > 1 && void run({ cmd: "group", clips: selected });
   const ungroup = () => chosen.some((c) => c.clip.group) && void run({ cmd: "ungroup", clips: selected });
   const toggleCurves = () => setCurves((now) => (now.length || !primary ? [] : Object.keys(primary.clip.keys)));
+  const stepTrackSize = (direction: 1 | -1) =>
+    setTrackSize((now) => (["s", "m", "l"] as const)[Math.min(2, Math.max(0, (["s", "m", "l"] as const).indexOf(now) + direction))]!);
   const cycleTrackSize = () => setTrackSize((now) => (now === "s" ? "m" : now === "m" ? "l" : "s"));
   const toggleOverlay = (id: string) => setOverlays({ ...overlays, [id]: !overlays[id] });
   const fullscreen = () => {
@@ -1001,6 +1004,7 @@ export function App() {
             blade={blade}
             snapOn={snapOn}
             trackSize={trackSize}
+            stepTrackSize={stepTrackSize}
             pauses={pauses}
             togglePause={togglePause}
             clipItems={clipItems}

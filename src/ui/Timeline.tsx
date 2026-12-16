@@ -37,6 +37,8 @@ interface Props {
   /** Edges of clips, markers and the playhead pull things towards them. */
   snapOn: boolean;
   trackSize: TrackSize;
+  /** Alt and the wheel: one size taller (1) or lower (-1). */
+  stepTrackSize: (direction: 1 | -1) => void;
   pauses: Pauses | null;
   togglePause: (index: number) => void;
   clipItems: (clip: Clip, track: Track, frame: number) => Item[];
@@ -51,6 +53,8 @@ interface Drag {
   /** Frames moved, or the new fade length. */
   delta: number;
   track: string;
+  /** The clips as they were when the drag began: the drag is drawn from these, so a state that arrives early cannot add the move twice. */
+  from: Record<string, Pick<Clip, "start" | "duration" | "fadeIn" | "fadeOut">>;
 }
 
 type Row = { kind: "captions"; height: number } | { kind: "track"; track: Track; height: number };
@@ -73,6 +77,8 @@ function Fader({ value, commit }: { value: number; commit: (value: number) => vo
   const [live, setLive] = useState<number | null>(null);
   const shown = live ?? value;
   const percent = Math.round(shown * 100);
+  // The saved value arrives from the core; until then the dragged one stays.
+  useEffect(() => setLive(null), [value]);
   return (
     <label className="fader" data-tip={`Lautstärke der Spur: ${percent} %. Doppelklick: 100 %`}>
       <input
@@ -85,11 +91,11 @@ function Fader({ value, commit }: { value: number; commit: (value: number) => vo
         onChange={(e) => setLive(Number(e.target.value))}
         onPointerUp={() => {
           if (live !== null && live !== value) commit(live);
-          setLive(null);
+          else setLive(null);
         }}
         onKeyUp={() => {
           if (live !== null && live !== value) commit(live);
-          setLive(null);
+          else setLive(null);
         }}
         onDoubleClick={() => commit(1)}
         style={{ "--fill": `${shown * 50}%` } as React.CSSProperties}
@@ -116,6 +122,7 @@ export function Timeline(p: Props) {
   /** The height of a lane while its bottom edge is dragged, before it is saved. */
   const [heightDrag, setHeightDrag] = useState<{ id: string; height: number } | null>(null);
   const body = useRef<HTMLDivElement>(null);
+  const wheelHeight = useRef(0);
   /** Pulling the top edge keeps the bottom edge where it is: the tracks above move up, out of the view. */
   const anchor = useRef<{ scroll: number; from: number } | null>(null);
   useLayoutEffect(() => {
@@ -217,7 +224,7 @@ export function Timeline(p: Props) {
           const base = mode === "fadeIn" ? clip.fadeIn + delta : clip.fadeOut - delta;
           moved = Math.min(clip.duration, Math.max(0, base));
         }
-        next = { ids, mode, delta: moved, track: to };
+        next = { ids, mode, delta: moved, track: to, from: Object.fromEntries(moving.map((c) => [c.id, { start: c.start, duration: c.duration, fadeIn: c.fadeIn, fadeOut: c.fadeOut }])) };
         setDrag(next);
       },
       () => {
@@ -285,6 +292,16 @@ export function Timeline(p: Props) {
     const el = root.current!;
     const wheel = (e: WheelEvent) => {
       const body = el.querySelector(".tl-body")!;
+      if (e.altKey) {
+        // Height zoom: a turn of the wheel is a step.
+        e.preventDefault();
+        wheelHeight.current += e.deltaY;
+        if (Math.abs(wheelHeight.current) >= 50) {
+          p.stepTrackSize(wheelHeight.current < 0 ? 1 : -1);
+          wheelHeight.current = 0;
+        }
+        return;
+      }
       if (e.ctrlKey) {
         e.preventDefault();
         const at = Math.max(0, e.clientX - lanes.current!.getBoundingClientRect().left);
@@ -301,7 +318,7 @@ export function Timeline(p: Props) {
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
-  }, [zoom, scroll, setView, length, fps]);
+  }, [zoom, scroll, setView, length, fps, p.stepTrackSize]);
 
   // While playing, the view follows the playhead.
   useEffect(() => {
@@ -346,9 +363,11 @@ export function Timeline(p: Props) {
         setRulerDrag({ marker: { id, at: last } });
       },
       () => {
-        setRulerDrag(null);
-        if (moved) void run({ cmd: "update_marker", id, at: last / fps });
-        else seek(at);
+        if (moved) void run({ cmd: "update_marker", id, at: last / fps }).finally(() => setRulerDrag(null));
+        else {
+          setRulerDrag(null);
+          seek(at);
+        }
       },
     );
   };
@@ -376,12 +395,12 @@ export function Timeline(p: Props) {
         setRulerDrag({ range: next });
       },
       () => {
-        setRulerDrag(null);
         if (!moved) {
+          setRulerDrag(null);
           seek(grabbed);
           return;
         }
-        void run({ cmd: "set_range", ...(next[0] !== null ? { mark_in: next[0] / fps } : {}), ...(next[1] !== null ? { mark_out: next[1] / fps } : {}) });
+        void run({ cmd: "set_range", ...(next[0] !== null ? { mark_in: next[0] / fps } : {}), ...(next[1] !== null ? { mark_out: next[1] / fps } : {}) }).finally(() => setRulerDrag(null));
       },
     );
   };
@@ -448,16 +467,16 @@ export function Timeline(p: Props) {
         setTransitionDrag({ key, ...last });
       },
       () => {
-        setTransitionDrag(null);
         if (!moved) {
+          setTransitionDrag(null);
           setPickedTransition(key);
           select([span.owner.id]);
           return;
         }
         const offset = span.joined ? Math.max(-1, Math.min(1, (2 * last.begin + last.duration - 2 * cut) / last.duration)) : undefined;
         if (last.duration !== span.duration || (offset ?? 0) !== span.offset) {
-          void run({ cmd: "set_transition", clip: span.owner.id, side: span.side, transition: span.id, duration: last.duration / fps, offset });
-        }
+          void run({ cmd: "set_transition", clip: span.owner.id, side: span.side, transition: span.id, duration: last.duration / fps, offset }).finally(() => setTransitionDrag(null));
+        } else setTransitionDrag(null);
       },
     );
   };
@@ -575,8 +594,8 @@ export function Timeline(p: Props) {
         },
         () => {
           anchor.current = null;
-          setHeightDrag(null);
-          if (last !== from) set({ height: last });
+          if (last === from) setHeightDrag(null);
+          else void run({ cmd: "set_track", track: t.id, height: last }).finally(() => setHeightDrag(null));
         },
       );
     };
@@ -666,8 +685,9 @@ export function Timeline(p: Props) {
           .filter(({ clip, home }) => shownIn(clip, home.id) === track.id)
           .map(({ clip, home }) => {
             const live = d?.ids.includes(clip.id) ? d : null;
-            let start = clip.start;
-            let duration = clip.duration;
+            const base = live?.from[clip.id] ?? clip;
+            let start = base.start;
+            let duration = base.duration;
             let shown = clip;
             if (live?.mode === "move") start += live.delta;
             if (live?.mode === "start") {

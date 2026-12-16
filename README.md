@@ -45,7 +45,7 @@ Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projek
 - Spurköpfe: Lautstärke-Regler, Höhe je Spur (obere Kante nach oben, untere nach unten ziehen; die Nachbarspuren rücken weg) und Breite ziehbar
 - Grafiken haben im Bild einen Rahmen um das, was sie wirklich zeichnen (nicht um das ganze Bild); sie bringen ihre
   eigene Animation mit, ein Übergang ersetzt sie (im Clip-Panel unter „Übergänge“ wählbar)
-- Tastenkürzel: Tastatur-Symbol oben rechts neben „Exportieren“ (auch Ansicht → Tastenkürzel)
+- Tastenkürzel: Tastatur-Symbol oben rechts neben „Exportieren“ (auch Ansicht → Tastenkürzel); die Suche findet auch ungefähre Wörter („zomen“, „schneiden“) und listet Mausgesten mit Taste (Strg/Umschalt/Alt + Ziehen, Mausrad)
 - Klick in die Timeline setzt die Abspielposition
 - Verlauf im Menü Bearbeiten (beliebig weit zurückspringen), automatische Sicherungen in
   `.vvps/backups`
@@ -106,6 +106,7 @@ Bewegungsverfolgung.
 | M | Anmerkung für Claude |
 | Strg+Z / Strg+Y | Rückgängig / Wiederholen |
 | Strg+Mausrad, Umschalt+Z | Timeline zoomen, alles zeigen |
+| Alt+Mausrad | Spuren höher oder niedriger (Höhe zoomen) |
 
 Alle Tasten stehen in der App unter **Ansicht › Tastenkürzel**. Dort lässt sich fast jede Aktion
 belegen (auch mehrfach), mit Suche nach Name oder Taste und einer Warnung bei Doppelbelegung.
