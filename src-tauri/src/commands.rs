@@ -15,6 +15,8 @@ pub struct TransitionInfo {
     pub name: String,
     pub group: String,
     pub duration: f64,
+    /// The library category of the sound that suits it, if one does.
+    pub sound: Option<String>,
 }
 
 /// The designs that come with the app, the same file the window reads.
@@ -37,6 +39,7 @@ pub static TRANSITIONS: LazyLock<Vec<TransitionInfo>> = LazyLock::new(|| {
             name: t["name"].as_str().unwrap_or_default().into(),
             group: t["group"].as_str().unwrap_or_default().into(),
             duration: t["duration"].as_f64().unwrap_or(0.8),
+            sound: t["sound"].as_str().map(String::from),
         })
         .collect()
 });
@@ -848,9 +851,18 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
                 None => {
                     let wanted = if kind == MediaKind::Audio { "A1" } else { "V1" };
                     let side = if kind == MediaKind::Audio { TrackKind::Audio } else { TrackKind::Video };
+                    // Sound put on a place that A1 already uses goes to a track that is free there.
+                    let span = match at {
+                        Some(at) if kind == MediaKind::Audio && !insert => {
+                            let start = frames(at, fps)?;
+                            let seconds = duration.or(length.map(|l| l - offset.unwrap_or(0.0).max(0.0))).unwrap_or(5.0);
+                            Some((start, start + frames(seconds.max(0.0), fps)?.max(1)))
+                        }
+                        _ => None,
+                    };
                     match track_index(project, wanted) {
-                        Ok(t) if !project.timeline.tracks[t].locked => t,
-                        _ => free_track(project, side, 0, u32::MAX),
+                        Ok(t) if !project.timeline.tracks[t].locked && span.is_none_or(|(s, e)| project.timeline.tracks[t].clips.iter().all(|c| c.end() <= s || c.start >= e)) => t,
+                        _ => free_track(project, side, span.map_or(0, |s| s.0), span.map_or(u32::MAX, |s| s.1)),
                     }
                 }
             };
@@ -2050,6 +2062,20 @@ mod tests {
         run(&mut p, json!({"cmd":"detach_audio","clip":id})).unwrap();
         assert_eq!(p.timeline.tracks[1].clips[0].volume, 0.0);
         assert_eq!(p.timeline.tracks[2].clips[0].volume, 1.0);
+    }
+
+    #[test]
+    fn a_sound_on_a_busy_place_goes_to_a_free_track_and_carries_its_level() {
+        let mut p = project();
+        p.media.push(Media { id: "s".into(), name: "s.mp3".into(), kind: MediaKind::Audio, duration: 3.0, width: 0, height: 0, has_audio: true, ..p.media[0].clone() });
+        run(&mut p, json!({"cmd":"add_clip","media":"s","at":1,"volume":0.5,"fade_in":0.5})).unwrap();
+        run(&mut p, json!({"cmd":"add_clip","media":"s","at":2,"volume":9})).unwrap();
+        let audio: Vec<(String, f64)> = p.timeline.tracks.iter().filter(|t| t.kind == TrackKind::Audio).flat_map(|t| t.clips.iter().map(|c| (t.id.clone(), c.volume))).collect();
+        assert_eq!(audio, vec![("A1".to_string(), 0.5), ("A2".to_string(), 4.0)]);
+        assert_eq!(p.timeline.tracks.iter().find(|t| t.id == "A1").unwrap().clips[0].fade_in, 15);
+        // A later place on A1 stays on A1.
+        run(&mut p, json!({"cmd":"add_clip","media":"s","at":8})).unwrap();
+        assert_eq!(p.timeline.tracks.iter().find(|t| t.id == "A1").unwrap().clips.len(), 2);
     }
 
     #[test]

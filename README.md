@@ -75,6 +75,15 @@ Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projek
 - Takt einer Musik erkennen (Rechtsklick auf den Clip): Striche auf den Schlägen, Schnitte rasten ein,
   Tempo halbieren oder verdoppeln, Raster an die Abspielposition legen
 - Untertitel durchsuchen und ersetzen; Spracherkennung lässt sich abbrechen
+- **Bibliothek (Tab „Sounds“)**: sortierte Sounds und Musik in `%USERPROFILE%\.vvps\library`
+  (`sfx/<Art>/`, `musik/<Stimmung>/`, `eigene/`), jede Datei so benannt, dass man sie erkennt, gemessen
+  (Lautstärke, Übersteuerung, Stille) und mit Lizenz im Index. Suche auf Deutsch und Englisch, Anhören,
+  Daumen hoch/runter, Ziehen auf die Timeline, „Im Netz suchen“ (Openverse, nur CC0 und CC BY).
+  „Grundstock laden“ holt rund 180 geprüfte Dateien (CC0-Effekte von Freesound, Musik von Kevin MacLeod,
+  CC BY) von den Seiten ihrer Urheber, etwa 210 MB. Die Dateien liegen nie im Repo. Eigene Dateien (auch
+  von Pixabay) einfach in `eigene/` legen. CC-BY-Stücke schreiben beim Export eine `<Video>-Quellen.txt`.
+  Claude nutzt `search_library`, `use_library`, `find_online_sounds`, `fetch_online_sound`, `get_credits`.
+- Übergänge mit Sound: Im Menü Übergänge legt „Passenden Sound mitlegen“ den passenden Effekt dazu
 
 **Vorschau und Export**
 - Vorschau in wählbarer Auflösung, Hilfslinien, Social-Media-Ränder, Ausschnitte, Vollbild

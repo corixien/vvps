@@ -273,10 +273,11 @@ fn score(item: &Item, query: &Query) -> Option<f64> {
             .max(word_fit(&words, &item.title, 2.0))
             .max(word_fit(&words, &item.creator, 1.0))
             .max(word_fit(&words, &item.id, 0.5));
-        if fit == 0.0 {
-            return None;
-        }
         total += fit;
+    }
+    // Every word helps but none is a must: a query with one odd word still finds what fits the others.
+    if total == 0.0 && !query.query.trim().is_empty() {
+        return None;
     }
     // Better sounds first, and what the person liked.
     Some(total + f64::from(item.quality) / 25.0 + f64::from(item.rating) * 3.0)
@@ -664,7 +665,8 @@ fn download_to(url: &str, out: &Path) -> Result<(), String> {
     std::fs::create_dir_all(out.parent().ok_or("kein Ordner")?).map_err(|e| e.to_string())?;
     let partial = out.with_extension("part");
     let mut command = tool("curl");
-    command.args(["-sSL", "--fail", "--retry", "2", "--max-time", "300", "-A", "VVPS", "-o"]).arg(&partial).arg(url);
+    // Files come from the authors' own servers, some of which turn away unknown client names.
+    command.args(["-sSL", "--fail", "--retry", "2", "--max-time", "300", "-o"]).arg(&partial).arg(url);
     if let Err(e) = run(command) {
         let _ = std::fs::remove_file(&partial);
         return Err(format!("Herunterladen fehlgeschlagen: {e}"));
@@ -804,41 +806,52 @@ pub fn missing() -> Vec<Entry> {
     manifest().into_iter().filter(|e| !have(&index, e)).collect()
 }
 
-/// Loads everything of the basic set that is missing. One broken file does not stop the rest.
-pub fn install(progress: &dyn Fn(f64)) -> Result<String, String> {
+/// Loads everything of the basic set that is missing, four files at a time (the sites hand out
+/// single files slowly). One broken file does not stop the rest.
+pub fn install(progress: &(dyn Fn(f64) + Sync)) -> Result<String, String> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     ensure_folders();
     let todo = missing();
     let total = todo.len().max(1) as f64;
-    let mut failed = Vec::new();
-    for (n, entry) in todo.iter().enumerate() {
-        let ending = entry.download.rsplit('.').next().filter(|e| e.len() <= 4).unwrap_or("mp3");
-        let temp = root().join("_laden").join(format!("{}.{ending}", slug(&entry.reference, 40)));
-        let result = download_to(&entry.download, &temp).and_then(|()| {
-            take_in(
-                &temp,
-                &Incoming {
-                    kind: entry.kind.clone(),
-                    category: entry.category.clone(),
-                    title: entry.title.clone(),
-                    creator: entry.creator.clone(),
-                    tags: entry.tags.clone(),
-                    mood: entry.mood.clone(),
-                    bpm: entry.bpm,
-                    license: entry.license.clone(),
-                    credit: entry.credit.clone(),
-                    source: entry.source.clone(),
-                    reference: entry.reference.clone(),
-                    url: entry.url.clone(),
-                },
-                true,
-            )
-        });
-        if let Err(e) = result {
-            failed.push(format!("{}: {e}", entry.title));
+    let next = AtomicUsize::new(0);
+    let finished = AtomicUsize::new(0);
+    let failed: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| loop {
+                let n = next.fetch_add(1, Ordering::SeqCst);
+                let Some(entry) = todo.get(n) else { break };
+                let ending = entry.download.rsplit('.').next().filter(|e| e.len() <= 4).unwrap_or("mp3");
+                let temp = root().join("_laden").join(format!("{}.{ending}", slug(&entry.reference, 40)));
+                let result = download_to(&entry.download, &temp).and_then(|()| {
+                    take_in(
+                        &temp,
+                        &Incoming {
+                            kind: entry.kind.clone(),
+                            category: entry.category.clone(),
+                            title: entry.title.clone(),
+                            creator: entry.creator.clone(),
+                            tags: entry.tags.clone(),
+                            mood: entry.mood.clone(),
+                            bpm: entry.bpm,
+                            license: entry.license.clone(),
+                            credit: entry.credit.clone(),
+                            source: entry.source.clone(),
+                            reference: entry.reference.clone(),
+                            url: entry.url.clone(),
+                        },
+                        true,
+                    )
+                });
+                if let Err(e) = result {
+                    failed.lock().unwrap_or_else(|p| p.into_inner()).push(format!("{}: {e}", entry.title));
+                }
+                progress((finished.fetch_add(1, Ordering::SeqCst) + 1) as f64 / total);
+            });
         }
-        progress((n + 1) as f64 / total);
-    }
+    });
     let _ = std::fs::remove_dir_all(root().join("_laden"));
+    let failed = failed.into_inner().unwrap_or_else(|p| p.into_inner());
     let done = todo.len() - failed.len();
     Ok(if failed.is_empty() { format!("{done} Dateien geladen") } else { format!("{done} geladen, {} fehlgeschlagen: {}", failed.len(), failed.join("; ")) })
 }
@@ -931,6 +944,8 @@ mod tests {
         assert!(score(&c, &Query { mood: Some("calm".into()), ..Query::default() }).is_some());
         assert!(score(&a, &Query { kind: Some("musik".into()), ..Query::default() }).is_none());
         assert!(score(&a, &q("whoosh")).unwrap() > score(&b, &q("whoosh")).unwrap());
+        assert!(score(&a, &q("whoosh podcast")).is_some());
+        assert!(score(&a, &q("podcast")).is_none());
         a.rating = -1;
         assert!(score(&a, &q("whoosh")).unwrap() < score(&b, &q("whoosh")).unwrap());
     }
@@ -985,7 +1000,12 @@ mod tests {
 
     #[test]
     fn the_basic_set_list_is_valid() {
-        for e in manifest() {
+        let list = manifest();
+        let mut keys: Vec<String> = list.iter().map(entry_id).collect();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), list.len(), "Kennungen sind nicht eindeutig");
+        for e in list {
             assert!(license_of_manifest(&e.license), "{}", e.title);
             assert!(e.download.starts_with("https://"));
             assert!(e.license == "cc0" || e.credit.is_some(), "{} braucht eine Namensnennung", e.title);

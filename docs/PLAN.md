@@ -123,3 +123,26 @@ Gebaut wird in Etappen, je ein Commit; danach Bibliothek (Sounds, Musik, Vorlage
 
 Stand 16.12.2026: 1 bis 6 sind gebaut. Eine Einstellungsebene ist ein Clip mit dem Medium `adjust`
 (`MediaKind::Adjustment`), das Beat-Raster liegt als `beats` je Medium in der Projektdatei.
+
+## Bibliothek, Übergänge, Grafiken (17.12.2026)
+
+Entschieden: freie Quellen mit strenger Qualitätsprüfung, Lizenzen CC0 und CC BY (Namensnennung beim Export),
+Stile Kurzvideo, Erklärvideo, Trailer, Doku; Sound zu Übergängen abschaltbar.
+
+- Bibliothek in `%USERPROFILE%\.vvps\library` (`library.rs`): `index.json` mit Art, Stimmung, Dauer, Lautheit,
+  Spitze, Lautstärke-Vorschlag, Lizenz, Quelle, Qualität 0 bis 100 und Bewertung. Nennung steht je Datei und am Medium
+  im Projekt (`credit`); der Export legt `<Video>-Quellen.txt` daneben.
+- Grundstock: `src-tauri/library/manifest.json` (nur Verzeichnis: Download-Adresse, Urheber, Lizenz, Größe). 151
+  CC0-Effekte (Freesound über Openverse) und 30 Stücke von Kevin MacLeod (incompetech.com, CC BY 4.0). Von rund 300
+  Effekten und 36 Stücken blieben die übrig, die Messung und die Prüfung durch Subagenten (Passung, Marken, Sprache,
+  Doppelte, Pausen im Stück) bestanden haben. Gehört wird nichts: die Bewertung des Menschen sortiert nach.
+- Nicht aufgenommen: Pixabay (Lizenz erlaubt keine Weitergabe, keine offizielle Audio-Schnittstelle; per Hand in
+  `eigene/`), FreePD (geschlossen), VideoEditingSFX (fragwürdige Herkunft).
+- 21 neue Übergänge (Gruppen Ruhig, Edit, Kino, Formen), alle selbst geschrieben; `sound` je Übergang nennt die
+  passende Sound-Kategorie.
+- 12 neue Grafik-Vorlagen: Hook-Text, Fortschrittsbalken, Folgen-Knopf, Sticker, Sprechblase, Zitat, Vergleich,
+  Ortsmarke, Kinobalken, Abspann, Glitch-Titel, Trailer-Karte. Neue Zeichenmittel: `progress`, `rot`/`wobble`,
+  `glitch`, Animation `scroll`.
+- 6 neue Effekte (Lichtleck, Scanlines, Linsenfehler, Takt-Puls, Kinolook, Wellen) und mehr Bewegungen im Menü
+  Animation (Zoom-Puls, Handkamera, Hereindrehen, Herunterfallen, Hereinzoomen, Wegdrehen, Hinauszoomen).
+- Als Nächstes: das Gespräch übers Training an Videos, Trailern und Filmen.

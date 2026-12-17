@@ -233,7 +233,7 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
         "list_transitions" => text(
             TRANSITIONS
                 .iter()
-                .map(|t| format!("{} – {} ({}, {}s)", t.id, t.name, t.group, t.duration))
+                .map(|t| format!("{} – {} ({}, {}s{})", t.id, t.name, t.group, t.duration, t.sound.as_ref().map_or(String::new(), |s| format!(", passender Sound: {s}"))))
                 .collect::<Vec<_>>()
                 .join("\n"),
         ),

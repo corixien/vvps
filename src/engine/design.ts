@@ -3,7 +3,10 @@ import "./designCore.js";
 import presets from "./designs.json";
 
 export type Style = "balken" | "karte" | "kasten" | "linie" | "minimal";
-export type GraphicKind = "bauchbinde" | "titel" | "kapitel" | "stichpunkte" | "zahl" | "diagramm" | "markierung" | "wort-fuer-wort";
+export type GraphicKind =
+  | "bauchbinde" | "titel" | "kapitel" | "stichpunkte" | "zahl" | "diagramm" | "markierung" | "wort-fuer-wort"
+  | "hook" | "fortschritt" | "folgen" | "sticker" | "sprechblase" | "zitat" | "vergleich" | "ortsmarke"
+  | "kinobalken" | "abspann" | "glitch-titel" | "vorspann";
 
 export interface Colors {
   bg: string;
@@ -17,12 +20,12 @@ export interface Colors {
   onAccent: string;
 }
 
-export type AnimKind = "none" | "fade" | "up" | "down" | "left" | "right" | "scale" | "pop" | "wipe" | "growX" | "growY" | "slideIn";
+export type AnimKind = "none" | "fade" | "up" | "down" | "left" | "right" | "scale" | "pop" | "wipe" | "growX" | "growY" | "slideIn" | "scroll";
 
 /** One shape or text of a graphic. Colours are hex values or tokens like `@accent`. */
 export interface DesignElement {
   id: string;
-  type: "rect" | "ellipse" | "line" | "text" | "bullets" | "chart" | "spoken" | "ring" | "tag";
+  type: "rect" | "ellipse" | "line" | "text" | "bullets" | "chart" | "spoken" | "ring" | "tag" | "progress" | "shade";
   name?: string;
   /** Position inside the frame, or inside the parent element: anchor as a fraction, then an offset in pixels. */
   parent?: string;
@@ -112,6 +115,18 @@ export const KINDS: { id: GraphicKind; label: string; params: Record<string, str
   { id: "diagramm", label: "Diagramm", params: { titel: "Unser Ergebnis", werte: "2024:12|2025:19|2026:31", einheit: "" }, at: 3 },
   { id: "markierung", label: "Markierung", params: { text: "Schau hier", x: 0.5, y: 0.5, radius: 170 }, at: 2 },
   { id: "wort-fuer-wort", label: "Wort für Wort", params: { text: "Das musst du unbedingt gesehen haben", groesse: 112, hoehe: 0.68 }, at: 1.6 },
+  { id: "hook", label: "Hook-Text", params: { text: "Das wusste ich nicht!" }, at: 1.2 },
+  { id: "fortschritt", label: "Fortschrittsbalken", params: {}, at: 2.5 },
+  { id: "folgen", label: "Folgen-Knopf", params: { text: "Folgen" }, at: 1.2 },
+  { id: "sticker", label: "Sticker", params: { emoji: "🔥" }, at: 1.2 },
+  { id: "sprechblase", label: "Sprechblase", params: { text: "Wirklich?" }, at: 1.2 },
+  { id: "zitat", label: "Zitat", params: { zitat: "Wer aufhört, besser zu werden, hört auf, gut zu sein.", autor: "Unbekannt" }, at: 2.4 },
+  { id: "vergleich", label: "Vergleich", params: { links: "Vorher", rechts: "Nachher" }, at: 1.8 },
+  { id: "ortsmarke", label: "Ortsmarke", params: { ort: "Berlin", datum: "März 2026" }, at: 1.6 },
+  { id: "kinobalken", label: "Kinobalken", params: {}, at: 1.5 },
+  { id: "abspann", label: "Abspann", params: { text: "Regie\nAlex Beispiel\n\nSchnitt\nClaude" }, at: 2.5 },
+  { id: "glitch-titel", label: "Glitch-Titel", params: { titel: "Signal", untertitel: "Ein Kurzfilm" }, at: 1.4 },
+  { id: "vorspann", label: "Trailer-Karte", params: { vorspann: "Ein Film von", titel: "Der Anfang", datum: "Ab Herbst im Kino" }, at: 3 },
 ];
 
 export const STYLES: { id: Style; label: string; about: string }[] = [

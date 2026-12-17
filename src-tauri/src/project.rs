@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-const FILES: [(&str, &str); 7] = [
+const FILES: [(&str, &str); 8] = [
     (".claude/skills/video-design/SKILL.md", include_str!("../templates/video-design.md")),
     (".claude/skills/grafiken/SKILL.md", include_str!("../templates/grafiken.md")),
     ("CLAUDE.md", include_str!("../templates/CLAUDE.md")),
@@ -12,6 +12,7 @@ const FILES: [(&str, &str); 7] = [
     (".claude/skills/shorts/SKILL.md", include_str!("../templates/shorts.md")),
     (".claude/skills/edit-montage/SKILL.md", include_str!("../templates/edit-montage.md")),
     (".claude/skills/erklaervideo/SKILL.md", include_str!("../templates/erklaervideo.md")),
+    (".claude/skills/sound-musik/SKILL.md", include_str!("../templates/sound-musik.md")),
 ];
 
 fn write(path: &Path, content: &str) -> Result<(), String> {
@@ -32,7 +33,11 @@ Gesprächs get_project auf und benutze für alles, was du zeichnest (Titel, Bauc
 Motion Graphics, Untertitel-Akzent), ausdrücklich dieses Design: Farben, Schriften, Rundung und Bewegung \
 aus dem Feld design, Hinweise dazu in design.notes. Lies dafür den Skill video-design. Steht in get_project \
 das Feld design_geaendert, frage den Menschen zuerst kurz, ob du eigene Motion Graphics an das neue Design \
-anpassen sollst.\n";
+anpassen sollst.\n\
+\n\
+Sounds und Musik: Es gibt eine Bibliothek mit sortierten, gemessenen Sounds und Musik (search_library, \
+use_library, get_credits; Skill sound-musik). Suche dort zuerst, bevor du den Menschen nach Dateien fragst. \
+Nutze sie, wenn ein Video Musik oder Effekte braucht, und sage am Ende kurz, wenn Quellenangaben nötig sind.\n";
 
 /// The instructions of the first version. A file that still reads like this was
 /// never touched and can safely be replaced.

@@ -224,8 +224,23 @@ function animations(p: ClipPanelProps): Item[] {
   const pan = Math.max(scale, 1.2);
   const entry = Math.min(0.6, end / 3);
   const here = Math.min(Math.max(0, localFrame(clip, frame) / fps), Math.max(0, end - 0.3));
+  // A shaky hand: small offsets that glide into each other.
+  const wobbleStep = Math.max(0.4, end / 40);
+  const wobble = (prop: string, seed: number) =>
+    keys(prop, Array.from({ length: Math.floor(end / wobbleStep) + 1 }, (_, i) => ({ at: Math.min(end, i * wobbleStep), value: Math.sin(i * 12.9898 + seed) * 0.014, ease: "smooth" })));
+  // A beat of the picture: a quick zoom that settles, again and again.
+  const pulseStep = Math.max(0.5, end / 40);
+  const pulses = keys(
+    "scale",
+    Array.from({ length: Math.floor(end / pulseStep) }, (_, i) => [
+      { at: i * pulseStep, value: scale * 1.09, ease: "out" },
+      { at: i * pulseStep + Math.min(0.4, pulseStep * 0.8), value: scale, ease: "smooth" },
+    ]).flat(),
+  );
   return [
     { heading: "Über den ganzen Clip" },
+    apply("Zoom-Puls im Takt", pulses),
+    apply("Handkamera", wobble("x", 1), wobble("y", 7), ramp("scale", Math.max(scale, 1.06), Math.max(scale, 1.06))),
     apply("Zoom rein", ramp("scale", scale, scale * 1.25)),
     apply("Zoom raus", ramp("scale", scale * 1.25, scale)),
     apply("Schwenk nach links", ramp("x", 0.08, -0.08), ramp("scale", pan, pan)),
@@ -241,6 +256,9 @@ function animations(p: ClipPanelProps): Item[] {
     flyIn("Von oben hereinfliegen", "y", -1, y, "back"),
     flyIn("Von unten hereinfliegen", "y", 1, y, "back"),
     apply("Aufploppen", keys("scale", [{ at: 0, value: 0.01, ease: "back" }, { at: entry, value: scale }])),
+    apply("Hereindrehen", keys("rotation", [{ at: 0, value: -15, ease: "back" }, { at: entry, value: 0 }]), keys("scale", [{ at: 0, value: scale * 0.6, ease: "back" }, { at: entry, value: scale }])),
+    apply("Herunterfallen", keys("y", [{ at: 0, value: -1, ease: "bounce" }, { at: Math.min(end, entry * 1.5), value: y }])),
+    apply("Hereinzoomen", keys("scale", [{ at: 0, value: scale * 1.6, ease: "out" }, { at: entry, value: scale }])),
     "line",
     { heading: "Am Ende" },
     flyOut("Nach links hinausfliegen", "x", x, -1),
@@ -248,6 +266,8 @@ function animations(p: ClipPanelProps): Item[] {
     flyOut("Nach oben hinausfliegen", "y", y, -1),
     flyOut("Nach unten hinausfliegen", "y", y, 1),
     apply("Wegschrumpfen", keys("scale", [{ at: end - entry, value: scale, ease: "in" }, { at: end, value: 0.01 }])),
+    apply("Wegdrehen", keys("rotation", [{ at: end - entry, value: 0, ease: "in" }, { at: end, value: 15 }]), keys("scale", [{ at: end - entry, value: scale, ease: "in" }, { at: end, value: scale * 0.6 }])),
+    apply("Hinauszoomen", keys("scale", [{ at: end - entry, value: scale, ease: "in" }, { at: end, value: scale * 1.6 }])),
     "line",
     { label: "Bewegung entfernen", run: () => void run(keys("x", []), keys("y", []), keys("scale", []), keys("rotation", [])) },
   ];

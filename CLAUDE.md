@@ -12,7 +12,7 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 - `src-tauri/src/editor.rs` – laufender Editor (Import, Export, Whisper, Umbenennen);
   `tools.rs` – die MCP-Werkzeuge; `mcp.rs` – Protokoll und Werkzeugliste
 - `anim.rs` Keyframes, `captions.rs` Untertitel, `speech.rs` whisper.cpp, `audio.rs` Tonmischung,
-  `beats.rs` Takterkennung,
+  `beats.rs` Takterkennung, `library.rs` Sound- und Musikbibliothek (Index, Messung, Suche, Openverse, Grundstock),
   `export.rs` Formate, `session.rs` Claude-Gespräch je Projekt
 - `src-tauri/templates/` – CLAUDE.md und Skills, die in jedes Videoprojekt geschrieben werden
 - `src-tauri/graphics/` – Grafik-Vorlagen; `graphics.rs` legt sie in jedes Projekt
@@ -46,6 +46,9 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
   nur `designed(…)`; die ersten Fassungen liegen in `graphics/v1` (unveränderte Dateien werden ersetzt).
 - Grafiken: `graphic({ name, params, draw(ctx, t, p, info) })` auf Canvas 2D, kurze Bildseite 1080.
   Kein HTML/HyperFrames: Vorschau und Export müssen dasselbe Bild live zeichnen.
+- Bibliothek: Audio liegt nur in `%USERPROFILE%\.vvps\library`, im Repo steht nur `src-tauri/library/manifest.json`
+  (Adressen, Urheber, Lizenz). Nur CC0 und CC BY; nichts von Pixabay/gekauften Packs ins Manifest. Neue Einträge
+  erst laden, messen (Qualität ≥ 70), prüfen, dann ins Manifest. Downloads brauchen die Erlaubnis des Nutzers.
 - Keine Premiere-/After-Effects-Formate (`.prfpset`, `.mogrt`, `.prproj`).
 - Keine Cloud, keine Konten, keine KI-Videogenerierung.
 - Optimiert für i7-8650U mit Intel UHD 620 und 16 GB RAM, skaliert auf stärkere Rechner.

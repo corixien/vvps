@@ -7,10 +7,11 @@ import { call, fail, onError, run, stateApplied } from "./core";
 import { Compositor } from "./engine/compositor";
 import { applyDraft, type Draft } from "./engine/draft";
 import { graphicFor, type GraphicInfo } from "./engine/graphics";
-import { effective, PRESETS, type Design } from "./engine/design";
+import { effective, KINDS, PRESETS, type Design } from "./engine/design";
 import { Player } from "./engine/player";
 import { renderGraphic, renderStill, renderVideo } from "./engine/render";
-import { TRANSITIONS } from "./engine/transitions";
+import { TRANSITIONS, TRANSITION_GROUPS } from "./engine/transitions";
+import { SOUND_KEY, setTransitions } from "./transitionSound";
 import { beatFrames, sourceTime, timecode } from "./engine/timeline";
 import { CLIP_COLORS } from "./labels";
 import { actionsFor, comboOf, useKeymap } from "./shortcuts";
@@ -85,6 +86,7 @@ export function App() {
   const [exporting, setExporting] = useState<ExportStatus | null>(null);
   const [job, setJob] = useState<Job>({ state: "", what: "", progress: 0, message: "" });
   const [transitionSide, setTransitionSide] = useState<"in" | "out">("in");
+  const [transitionSound, setTransitionSound] = useStored(SOUND_KEY, true);
   const [dialog, setDialog] = useState<"export" | "shortcuts" | "design" | null>(null);
   const [start, setStart] = useState(false);
   const [importing, setImporting] = useState<string[] | null>(null);
@@ -387,7 +389,7 @@ export function App() {
 
   const added = (said: string[] | undefined) => said?.join(" ").match(/\bc\d+\b/g) ?? [];
 
-  const BUILT_IN = ["titel", "bauchbinde", "wort-fuer-wort", "stichpunkte", "diagramm", "zahl", "markierung", "kapitel", "form"];
+  const BUILT_IN = ["titel", "bauchbinde", "wort-fuer-wort", "stichpunkte", "diagramm", "zahl", "markierung", "kapitel", "form", ...KINDS.map((k) => k.id)];
   const SHAPES: [string, string][] = [["rechteck", "Rechteck"], ["kreis", "Kreis"], ["dreieck", "Dreieck"], ["raute", "Raute"], ["stern", "Stern"], ["pfeil", "Pfeil"], ["linie", "Linie"]];
   const graphicItems = (): Item[] => {
     const named = (m: Media) => infos[m.id]?.name ?? m.name;
@@ -959,13 +961,14 @@ export function App() {
               { heading: primary ? "Für den ausgewählten Clip" : "Erst einen Clip auswählen" },
               { label: "Am Anfang (Eingang)", checked: transitionSide === "in", run: () => setTransitionSide("in") },
               { label: "Am Ende (Ausgang)", checked: transitionSide === "out", run: () => setTransitionSide("out") },
-              ...(["ruhig", "edit"] as const).flatMap((group): Item[] => [
-                { heading: group === "ruhig" ? "Ruhig" : "Edit" },
+              { label: "Passenden Sound mitlegen", checked: transitionSound, run: () => setTransitionSound(!transitionSound) },
+              ...TRANSITION_GROUPS.flatMap(({ id: group, name }): Item[] => [
+                { heading: name },
                 ...TRANSITIONS.filter((t) => t.group === group).map((t) => ({
                   label: t.name,
                   disabled: !primary,
                   checked: (transitionSide === "in" ? primary?.clip.transition : primary?.clip.transitionOut)?.id === t.id,
-                  run: () => void run(...chosen.map(({ clip }) => ({ cmd: "set_transition", clip: clip.id, side: transitionSide, transition: t.id }))),
+                  run: () => void setTransitions(project, chosen.map(({ clip }) => clip), transitionSide, t.id),
                 })),
               ]),
               "line",

@@ -67,6 +67,13 @@
     }
   }
 
+  /** A solid plate for short texts: the accent block in most designs, the card where the design uses cards. */
+  function plate(tk) {
+    const L = look(tk);
+    const fill = tk.style === "karte" ? "@panel" : "@accent";
+    return { fill, text: fill === "@accent" ? "@onAccent" : L.text };
+  }
+
   const GENERATORS = {
     bauchbinde(tk) {
       const L = look(tk);
@@ -154,6 +161,108 @@
     "wort-fuer-wort"(tk) {
       return [make("spoken", { id: "worte", name: "Wörter", highlight: "@accent", color: "#ffffff", outline: "#0b1018", radius: Math.min(tk.radius + 4, 40) })];
     },
+
+    // ---- Kurzvideo
+
+    hook(tk) {
+      const P = plate(tk);
+      return [
+        rect({ id: "panel", name: "Fläche", ax: 0.5, ay: 0.24, px: 0.5, py: 0.5, fitW: { to: ["text"], pad: 110 }, fitH: { to: ["text"], pad: 70 }, fill: P.fill, radius: Math.min(tk.radius * 1.4, 52), anim: { kind: "pop", delay: 0, dur: 0.45 }, portrait: { ay: 0.2 } }),
+        text({ id: "text", name: "Text", parent: "panel", text: "{text}", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, maxWr: 0.74, size: 120, weight: 800, color: P.text, align: "center", lineH: 1.1, anim: { kind: "pop", delay: 0.05, dur: 0.45 }, portrait: { size: 100, maxWr: 0.78 } }),
+      ];
+    },
+
+    fortschritt() {
+      return [
+        make("rect", { id: "spur", name: "Spur", ax: 0, ay: 0, dx: 60, dy: 46, wr: 0.88, h: 14, fill: "@text", alpha: 0.28, radius: 7, anim: { kind: "none" }, leave: false, portrait: { dy: 150 } }),
+        make("progress", { id: "balken", name: "Balken", ax: 0, ay: 0, dx: 60, dy: 46, wr: 0.88, h: 14, fill: "@accent", radius: 7, anim: { kind: "none" }, leave: false, portrait: { dy: 150 } }),
+      ];
+    },
+
+    folgen() {
+      return [
+        rect({ id: "pille", name: "Knopf", ax: 0.5, ay: 0.84, px: 0.5, py: 0.5, fitW: { to: ["text"], pad: 150 }, h: 130, fill: "@accent", radius: 65, anim: { kind: "pop", delay: 0, dur: 0.5 }, portrait: { ay: 0.78 } }),
+        text({ id: "text", name: "Text", parent: "pille", text: "{text}", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, size: 64, weight: 750, color: "@onAccent", align: "center", anim: { kind: "pop", delay: 0.05, dur: 0.5 } }),
+      ];
+    },
+
+    sticker() {
+      return [text({ id: "emoji", name: "Emoji", text: "{emoji}", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, wr: 0.5, size: 420, weight: 400, align: "center", rot: -8, wobble: 5, shadow: true, anim: { kind: "pop", delay: 0, dur: 0.55 }, portrait: { wr: 0.7, size: 460 } })];
+    },
+
+    // ---- Erklärvideo
+
+    sprechblase(tk) {
+      const fill = tk.style === "kasten" ? "@accent" : "@panel";
+      const color = fill === "@accent" ? "@onAccent" : "@onPanel";
+      return [
+        rect({ id: "panel", name: "Blase", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, dy: -160, fitW: { to: ["text"], pad: 120 }, fitH: { to: ["text"], pad: 80 }, fill, radius: 54, anim: { kind: "pop", delay: 0, dur: 0.45 } }),
+        rect({ id: "spitze", name: "Spitze", parent: "panel", ax: 0.2, ay: 1, px: 0.5, py: 0.5, dy: -6, w: 60, h: 60, fill, radius: 10, rot: 45, anim: { kind: "pop", delay: 0, dur: 0.45 } }),
+        text({ id: "text", name: "Text", parent: "panel", text: "{text}", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, maxWr: 0.62, size: 76, weight: 650, color, align: "center", lineH: 1.2, anim: { kind: "pop", delay: 0.05, dur: 0.45 }, portrait: { maxWr: 0.74, size: 70 } }),
+      ];
+    },
+
+    zitat() {
+      return [
+        make("shade", { id: "dim", name: "Schatten hinter dem Text", around: ["zitat", "autor"], pad: 120, alpha: 0.66, anim: { kind: "fade", delay: 0, dur: 0.5 } }),
+        text({ id: "zeichen", name: "Anführungszeichen", text: "„", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, dy: -300, wr: 0.2, size: 340, weight: 800, color: "@accent", align: "center", shadow: true, anim: { kind: "pop", delay: 0, dur: 0.5 }, portrait: { dy: -400 } }),
+        text({ id: "zitat", name: "Zitat", text: "{zitat}", font: "body", ax: 0.5, ay: 0.5, px: 0.5, py: 0, dy: -150, maxWr: 0.7, size: 78, weight: 600, color: "@text", align: "center", lineH: 1.25, shadow: true, anim: { kind: "up", delay: 0.25, dur: 0.6, dist: 40 }, portrait: { maxWr: 0.82, size: 70 } }),
+        text({ id: "autor", name: "Urheber", parent: "zitat", text: "– {autor}", ax: 0.5, ay: 1, px: 0.5, dy: 46, size: 50, weight: 650, color: "@accent", shadow: true, showIf: "autor", anim: { kind: "up", delay: 0.6, dur: 0.5, dist: 24 } }),
+      ];
+    },
+
+    vergleich(tk) {
+      const out = [];
+      for (const [side, x, dir] of [["links", 0.27, "left"], ["rechts", 0.73, "right"]]) {
+        out.push(rect({ id: side, name: side === "links" ? "Links" : "Rechts", ax: x, ay: 0.5, px: 0.5, py: 0.5, w: 700, h: 340, fill: "@panel", alpha: 0.96, stroke: "@accent", strokeW: 4, radius: Math.min(tk.radius * 1.6, 60), anim: { kind: dir, delay: side === "links" ? 0 : 0.12, dur: 0.6, dist: 700 }, portrait: { ax: 0.5, ay: side === "links" ? 0.29 : 0.71, w: 900, h: 330, anim: { kind: dir === "left" ? "down" : "up", delay: side === "links" ? 0 : 0.12, dur: 0.6, dist: 500 } } }));
+        out.push(text({ id: `${side}-text`, name: side === "links" ? "Text links" : "Text rechts", parent: side, text: `{${side}}`, ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, w: 620, size: 88, weight: 750, color: "@onPanel", align: "center", fit: true, anim: { kind: "fade", delay: 0.25, dur: 0.4 }, portrait: { w: 800 } }));
+      }
+      out.push(make("ellipse", { id: "vs", name: "VS", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, w: 160, h: 160, fill: "@accent", anim: { kind: "pop", delay: 0.4, dur: 0.5 } }));
+      out.push(text({ id: "vs-text", name: "VS-Text", parent: "vs", text: "VS", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, size: 70, weight: 800, color: "@onAccent", align: "center", anim: { kind: "pop", delay: 0.4, dur: 0.5 } }));
+      return out;
+    },
+
+    // ---- Doku
+
+    ortsmarke(tk) {
+      const P = plate(tk);
+      return [
+        rect({ id: "panel", name: "Fläche", ax: 0, ay: 0, dx: 80, dy: 80, fitW: { to: ["ort", "datum"], pad: 130 }, fitH: { to: ["ort", "datum"], pad: 40 }, fill: P.fill, alpha: 0.96, radius: Math.min(tk.radius, 28), anim: { kind: "wipe", delay: 0, dur: 0.6 }, portrait: { dy: 160 } }),
+        make("ellipse", { id: "punkt", name: "Punkt", parent: "panel", ax: 0, ay: 0.5, px: 0.5, py: 0.5, dx: 48, w: 24, h: 24, fill: "@accent2", anim: { kind: "pop", delay: 0.3, dur: 0.4 } }),
+        text({ id: "ort", name: "Ort", parent: "panel", text: "{ort}", ax: 0, ay: 0, dx: 88, dy: 20, size: 54, weight: 700, color: P.text, anim: { kind: "left", delay: 0.25, dur: 0.5, dist: 40 } }),
+        text({ id: "datum", name: "Datum", parent: "ort", text: "{datum}", font: "body", ay: 1, dy: 4, size: 34, weight: 450, color: P.text, alpha: 0.7, showIf: "datum", anim: { kind: "left", delay: 0.35, dur: 0.5, dist: 40 } }),
+      ];
+    },
+
+    // ---- Trailer
+
+    kinobalken() {
+      return [
+        rect({ id: "oben", name: "Balken oben", ax: 0, ay: 0, wr: 1, hr: 0.128, fill: "#000000", anim: { kind: "down", delay: 0, dur: 0.9, dist: 400 } }),
+        rect({ id: "unten", name: "Balken unten", ax: 0, ay: 1, py: 1, wr: 1, hr: 0.128, fill: "#000000", anim: { kind: "up", delay: 0, dur: 0.9, dist: 400 } }),
+      ];
+    },
+
+    abspann() {
+      return [text({ id: "text", name: "Abspann", text: "{text}", ax: 0.5, ay: 0, px: 0.5, py: 0, maxWr: 0.8, size: 58, weight: 500, color: "@text", align: "center", lineH: 1.6, shadow: true, leave: false, anim: { kind: "scroll", delay: 0, dur: 0.01 } })];
+    },
+
+    "glitch-titel"() {
+      return [
+        make("shade", { id: "dim", name: "Schatten hinter dem Text", around: ["titel", "untertitel"], pad: 100, alpha: 0.6, anim: { kind: "fade", delay: 0, dur: 0.3 } }),
+        text({ id: "titel", name: "Titel", text: "{titel}", ax: 0.5, ay: 0.5, px: 0.5, py: 1, dy: 10, maxWr: 0.88, size: 200, weight: 850, color: "@text", align: "center", upper: true, spacing: 4, glitch: true, shadow: true, lineH: 1.05, anim: { kind: "fade", delay: 0.05, dur: 0.25 }, portrait: { size: 150 } }),
+        text({ id: "untertitel", name: "Untertitel", text: "{untertitel}", font: "body", ax: 0.5, ay: 0.5, px: 0.5, py: 0, dy: 40, wr: 0.8, size: 56, weight: 500, color: "@accent", align: "center", spacing: 12, upper: true, fit: true, showIf: "untertitel", anim: { kind: "fade", delay: 0.4, dur: 0.5 } }),
+      ];
+    },
+
+    vorspann() {
+      return [
+        make("shade", { id: "dim", name: "Schatten hinter dem Text", around: ["vorspann", "titel", "datum"], pad: 110, alpha: 0.62, anim: { kind: "fade", delay: 0, dur: 0.8 } }),
+        text({ id: "vorspann", name: "Vorspann", text: "{vorspann}", font: "body", ax: 0.5, ay: 0.5, px: 0.5, py: 1, dy: -110, wr: 0.8, size: 44, weight: 500, color: "@muted", align: "center", spacing: 14, upper: true, fit: true, shadow: true, showIf: "vorspann", anim: { kind: "fade", delay: 0.2, dur: 0.9 } }),
+        text({ id: "titel", name: "Titel", text: "{titel}", ax: 0.5, ay: 0.5, px: 0.5, py: 0.5, maxWr: 0.9, size: 190, weight: 800, color: "@text", align: "center", upper: true, spacing: 8, shadow: true, lineH: 1.05, anim: { kind: "fade", delay: 0.6, dur: 1.2 }, portrait: { size: 140 } }),
+        text({ id: "datum", name: "Datum", text: "{datum}", font: "body", ax: 0.5, ay: 0.5, px: 0.5, py: 0, dy: 120, wr: 0.8, size: 52, weight: 600, color: "@accent", align: "center", spacing: 10, upper: true, fit: true, shadow: true, showIf: "datum", anim: { kind: "fade", delay: 1.4, dur: 0.8 } }),
+      ];
+    },
   };
 
   function generate(kind, design) {
@@ -188,6 +297,12 @@
     }
     return lines;
   }
+
+  /** A steady pseudo-random number from 0 to 1 for a whole number. */
+  const noise = (n) => {
+    const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
 
   const number = (value, digits) => Number(value).toFixed(digits).replace(".", ",");
 
@@ -352,7 +467,17 @@
     if (kind === "pop") alpha = (el.alpha ?? 1) * clamp(v * 2.2) * (1 - leave);
     const cx = r.x + r.w / 2;
     const cy = r.y + r.h / 2;
+    if (el.rot || el.wobble) {
+      ctx.translate(cx, cy);
+      ctx.rotate((((el.rot || 0) + (el.wobble || 0) * Math.sin(t * 5)) * Math.PI) / 180);
+      ctx.translate(-cx, -cy);
+    }
     switch (kind) {
+      case "scroll": {
+        const k = clamp(t / Math.max(0.01, duration));
+        ctx.translate(0, H * (1 - k) - r.h * k);
+        break;
+      }
       case "up": ctx.translate(0, (1 - v) * dist); break;
       case "down": ctx.translate(0, -(1 - v) * dist); break;
       case "left": ctx.translate(-(1 - v) * dist, 0); break;
@@ -401,6 +526,12 @@
       ctx.lineWidth = el.h || 8;
       ctx.lineCap = "round";
       ctx.stroke();
+    } else if (el.type === "progress") {
+      const k = clamp(t / Math.max(0.01, duration));
+      ctx.beginPath();
+      ctx.roundRect(r.x, r.y, Math.max(0, r.w * k), Math.max(0, r.h), Math.min(el.radius || 0, r.h / 2));
+      ctx.fillStyle = colorOf(tk, el.fill || "@accent");
+      ctx.fill();
     } else if (el.type === "text") drawText(ctx, item, tk, t, p, v, duration);
     else if (el.type === "bullets") drawBullets(ctx, item, tk, t, duration);
     else if (el.type === "chart") drawChart(ctx, item, tk, t, p, info, duration);
@@ -457,6 +588,28 @@
           cursor += wdW + space;
         }
       } else {
+        if (el.glitch) {
+          // Colour fringes that jump now and then, and a slice of the line that slips sideways.
+          const tick = Math.floor(t * 14);
+          const hit = noise(tick) > 0.7;
+          const fringe = (hit ? 14 : 3) * (s.size / 150);
+          ctx.save();
+          ctx.globalAlpha *= 0.85;
+          ctx.fillStyle = "#ff2d55";
+          ctx.fillText(line, x - fringe, y);
+          ctx.fillStyle = "#22e5ff";
+          ctx.fillText(line, x + fringe, y);
+          ctx.restore();
+          ctx.fillStyle = colorOf(tk, el.color);
+          if (hit) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x - 60, y + noise(tick + 9) * step * 0.7, width + 120, step * 0.18);
+            ctx.clip();
+            ctx.fillText(line, x + (noise(tick + 4) - 0.5) * 70, y);
+            ctx.restore();
+          }
+        }
         if (el.strokeW) {
           ctx.lineWidth = el.strokeW;
           ctx.strokeStyle = colorOf(tk, el.strokeColor || "@bg");

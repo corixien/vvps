@@ -168,6 +168,41 @@ const BODIES: Record<string, string[]> = {
     outColor = vec4(r.r, g.g, b.b, max(g.a, max(r.a, b.a)));
   }`],
   grain: [colour(`v += (hash(floor(pixel() / max(1.0, unit * 1.5)) + fract(time * 7.31) * 517.0) - 0.5) * p[0] * 0.5;`)],
+  /* p: amount, speed. c[0]: colour of the leak. */
+  lightleak: [colour(`
+    float t = time * p[1];
+    float band = 0.5 + 0.5 * sin(vUv.x * 2.2 + vUv.y * 1.1 + t);
+    float glow = pow(0.5 + 0.5 * sin(vUv.x * 1.7 - vUv.y * 0.9 + t * 1.3), 3.0);
+    vec3 leak = mix(c[0], vec3(1.0, 0.9, 0.7), glow * 0.5) * (0.3 + 0.7 * glow) * (0.4 + 0.6 * band);
+    v = 1.0 - (1.0 - v) * (1.0 - clamp(leak * p[0], 0.0, 1.0));`)],
+  scanlines: [colour(`
+    float line = 0.5 + 0.5 * sin(pixel().y / max(1.0, unit * p[1]) * 3.14159265);
+    float flicker = 1.0 - 0.03 * sin(time * 60.0);
+    v *= (1.0 - p[0] * (1.0 - line) * 0.9) * mix(1.0, flicker, p[0]);`)],
+  aberration: [`void main() {
+    vec2 off = (vUv - 0.5) * p[0] * 0.012;
+    vec4 r = texture(uTex, vUv + off);
+    vec4 g = texture(uTex, vUv);
+    vec4 b = texture(uTex, vUv - off);
+    outColor = vec4(r.r, g.g, b.b, max(g.a, max(r.a, b.a)));
+  }`],
+  /* p: beats per minute, amount: a zoom that snaps in on every beat and settles. */
+  pulse: [`void main() {
+    float beat = fract(time * p[0] / 60.0);
+    float zoom = 1.0 + pow(1.0 - beat, 3.0) * p[1];
+    outColor = texture(uTex, (vUv - 0.5) / zoom + 0.5);
+  }`],
+  cinelook: [colour(`
+    float l = dot(v, LUMA);
+    vec3 tint = mix(vec3(0.84, 1.0, 1.1), vec3(1.12, 1.0, 0.86), smoothstep(0.2, 0.8, l));
+    vec3 graded = (v * tint - 0.5) * 1.12 + 0.5;
+    v = mix(v, graded, p[0]);`)],
+  wobble: [`void main() {
+    float t = time * p[1];
+    vec2 w = vec2(sin(vUv.y * 28.0 + t * 3.0), cos(vUv.x * 22.0 + t * 2.3)) * p[0] * unit / res;
+    float zoom = 1.0 + 2.0 * p[0] * unit / min(res.x, res.y);
+    outColor = texture(uTex, (vUv - 0.5) / zoom + 0.5 + w);
+  }`],
   invert: [colour(`v = mix(v, 1.0 - v, p[0]);`)],
   posterize: [colour(`float n = max(2.0, floor(p[0] + 0.5)) - 1.0; v = floor(v * n + 0.5) / n;`)],
   /* p: radius, border, shadow. c[0]: border colour. */

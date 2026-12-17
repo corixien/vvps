@@ -1,10 +1,11 @@
 /** Ruler, tracks with their clips, subtitle and curve rows, playhead and zoom bar. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { run } from "../core";
+import { setTransitions } from "../transitionSound";
 import { shownCaptions, type Shown } from "../engine/captions";
 import { beatFrames, timecode } from "../engine/timeline";
 import { transitionSpans, type TransitionSpan } from "../engine/timeline";
-import { byId, TRANSITIONS } from "../engine/transitions";
+import { byId, TRANSITIONS, TRANSITION_GROUPS } from "../engine/transitions";
 import { clipEnd, projectLength, type Clip, type Project, type Track } from "../types";
 import { drag, Slider } from "./controls";
 import { Eye, EyeOff, Lock, More, Muted, Plus, Sound, Unlock } from "./Icons";
@@ -436,12 +437,12 @@ export function Timeline(p: Props) {
   const transitionItems = (clip: Clip, side: "in" | "out" = "in"): Item[] => {
     const current = side === "in" ? clip.transition : clip.transitionOut;
     return [
-      ...(["ruhig", "edit"] as const).flatMap((group): Item[] => [
-        { heading: group === "ruhig" ? "Ruhig" : "Edit" },
+      ...TRANSITION_GROUPS.flatMap(({ id: group, name }): Item[] => [
+        { heading: name },
         ...TRANSITIONS.filter((t) => t.group === group).map((t) => ({
           label: t.name,
           checked: current?.id === t.id,
-          run: () => void run({ cmd: "set_transition", clip: clip.id, side, transition: t.id }),
+          run: () => void setTransitions(project, [clip], side, t.id),
         })),
       ]),
       ...(current ? ["line" as const, { label: "Übergang entfernen", danger: true, run: () => void run({ cmd: "set_transition", clip: clip.id, side, transition: null }) }] : []),

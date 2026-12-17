@@ -46,10 +46,11 @@ const ANIMS = [
   { value: "wipe", label: "Aufziehen" },
   { value: "growX", label: "Breite wächst" },
   { value: "growY", label: "Höhe wächst" },
+  { value: "scroll", label: "Durchlaufen" },
 ];
 
 const TYPE_NAMES: Record<string, string> = {
-  rect: "Rechteck", ellipse: "Kreis", shade: "Schatten", line: "Linie", text: "Text", bullets: "Punkteliste", chart: "Diagramm", spoken: "Gesprochene Wörter", ring: "Kreis um die Stelle", tag: "Schild",
+  rect: "Rechteck", ellipse: "Kreis", shade: "Schatten", line: "Linie", text: "Text", bullets: "Punkteliste", chart: "Diagramm", spoken: "Gesprochene Wörter", ring: "Kreis um die Stelle", tag: "Schild", progress: "Fortschrittsbalken",
 };
 
 const TOKEN_COLORS = [

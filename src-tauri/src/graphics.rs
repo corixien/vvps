@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::model::{Media, MediaKind, Project};
 
-const TEMPLATES: [(&str, &str); 9] = [
+const TEMPLATES: [(&str, &str); 21] = [
     ("titel", include_str!("../graphics/titel.js")),
     ("bauchbinde", include_str!("../graphics/bauchbinde.js")),
     ("wort-fuer-wort", include_str!("../graphics/wort-fuer-wort.js")),
@@ -15,6 +15,18 @@ const TEMPLATES: [(&str, &str); 9] = [
     ("markierung", include_str!("../graphics/markierung.js")),
     ("kapitel", include_str!("../graphics/kapitel.js")),
     ("form", include_str!("../graphics/form.js")),
+    ("hook", include_str!("../graphics/hook.js")),
+    ("fortschritt", include_str!("../graphics/fortschritt.js")),
+    ("folgen", include_str!("../graphics/folgen.js")),
+    ("sticker", include_str!("../graphics/sticker.js")),
+    ("sprechblase", include_str!("../graphics/sprechblase.js")),
+    ("zitat", include_str!("../graphics/zitat.js")),
+    ("vergleich", include_str!("../graphics/vergleich.js")),
+    ("ortsmarke", include_str!("../graphics/ortsmarke.js")),
+    ("kinobalken", include_str!("../graphics/kinobalken.js")),
+    ("abspann", include_str!("../graphics/abspann.js")),
+    ("glitch-titel", include_str!("../graphics/glitch-titel.js")),
+    ("vorspann", include_str!("../graphics/vorspann.js")),
 ];
 
 /// The first versions of the templates, with their own colours and shapes. A file that
