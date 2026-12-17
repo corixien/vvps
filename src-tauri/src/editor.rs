@@ -871,6 +871,72 @@ pub fn save_picture(app: &AppHandle, data: &str, kind: &str) -> Result<String, S
     Ok(format!(".vvps/bilder/{name}"))
 }
 
+/// Puts a sound or piece of music from the library on the timeline: the file is copied into the
+/// project, its credit goes with it, and it gets the level the library suggests.
+#[allow(clippy::too_many_arguments)]
+pub fn library_use(
+    app: &AppHandle,
+    id: &str,
+    at: Option<f64>,
+    track: Option<String>,
+    volume: Option<f64>,
+    duration: Option<f64>,
+    fade_in: Option<f64>,
+    fade_out: Option<f64>,
+) -> Result<String, String> {
+    let item = crate::library::find(id).ok_or_else(|| format!("{id} gibt es in der Bibliothek nicht (search_library zeigt, was da ist)"))?;
+    let path = crate::library::path_of(&item);
+    if !path.is_file() {
+        return Err(format!("Die Datei von {id} fehlt im Bibliotheksordner"));
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+    let known = lock(&editor(app).store).project.media.iter().find(|m| m.name == name).map(|m| m.id.clone());
+    let media_id = match known {
+        Some(media_id) => media_id,
+        None => {
+            import(app, &[path.display().to_string()], media::ImportMode::Copy)?;
+            lock(&editor(app).store).project.media.last().map(|m| m.id.clone()).ok_or("Import fehlgeschlagen")?
+        }
+    };
+    {
+        let editor = editor(app);
+        let mut store = lock(&editor.store);
+        if let Some(entry) = store.project.media.iter_mut().find(|m| m.id == media_id) {
+            entry.credit = item.credit.clone();
+        }
+        store.save()?;
+    }
+    let mut add = json!({"cmd": "add_clip", "media": media_id, "volume": item.gain * volume.unwrap_or(1.0)});
+    for (key, value) in [("at", at), ("duration", duration), ("fade_in", fade_in), ("fade_out", fade_out)] {
+        if let Some(v) = value {
+            add[key] = json!(v);
+        }
+    }
+    if let Some(t) = track {
+        add["track"] = json!(t);
+    }
+    let said = run(app, vec![add])?;
+    Ok(format!("{id}: {}", said.join(" ")))
+}
+
+/// What has to be shown with the sounds and music the project uses.
+pub fn credits_of(project: &Project) -> Vec<String> {
+    let used: HashSet<&str> = project.timeline.tracks.iter().flat_map(|t| &t.clips).map(|c| c.media.as_str()).collect();
+    let lines: Vec<String> = project.media.iter().filter(|m| used.contains(m.id.as_str())).filter_map(|m| m.credit.clone()).collect();
+    crate::library::credit_lines(&lines)
+}
+
+pub fn credits(app: &AppHandle) -> Vec<String> {
+    credits_of(&lock(&editor(app).store).project)
+}
+
+pub fn library_install(app: &AppHandle) -> Result<(), String> {
+    start_job(app, "library", move |app| {
+        let shown = app.clone();
+        crate::library::install(&move |p| set_job(&shown, |j| j.progress = p))
+    })
+}
+
 /// Listens for the beat of a file and keeps its grid with the project.
 pub fn detect_beats(app: &AppHandle, media: &str) -> Result<crate::model::Beats, String> {
     let found = lock(&editor(app).store).project.media(media).cloned().ok_or_else(|| format!("Medium {media} gibt es nicht"))?;
@@ -1001,6 +1067,9 @@ pub fn freeze_frame(app: &AppHandle, clip: &str, at: f64, seconds: f64) -> Resul
                     duration: Some(seconds.clamp(0.1, 60.0)),
                     insert: true,
                     params: None,
+                    volume: None,
+                    fade_in: None,
+                    fade_out: None,
                 },
             )
         })?;
@@ -1226,6 +1295,12 @@ pub fn export_finish(app: &AppHandle, error: Option<String>) {
         });
         let result = processed.and_then(|()| export::assemble(&project, &dir, &plan, &picture, &out));
         let _ = std::fs::remove_file(picture);
+        // Sounds that ask for a credit: the lines go next to the video.
+        let credits = credits_of(&project);
+        if result.is_ok() && !credits.is_empty() {
+            let note = out.with_file_name(format!("{}-Quellen.txt", out.file_stem().and_then(|s| s.to_str()).unwrap_or("Video")));
+            let _ = std::fs::write(note, format!("Musik und Sounds in diesem Video:\n\n{}\n", credits.join("\n\n")));
+        }
         set_export(&app, |e| match result {
             Ok(()) => {
                 e.state = "done".into();

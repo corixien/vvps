@@ -14,7 +14,8 @@ import { TRANSITIONS } from "./engine/transitions";
 import { beatFrames, sourceTime, timecode } from "./engine/timeline";
 import { CLIP_COLORS } from "./labels";
 import { actionsFor, comboOf, useKeymap } from "./shortcuts";
-import { clipEnd, projectLength, type Clip, type EditorState, type ExportPlan, type ExportStatus, type Job, type Media, type Project, type Track } from "./types";
+import { LibraryPanel } from "./ui/LibraryPanel";
+import { clipEnd, projectLength, type Clip, type LibraryItem, type EditorState, type ExportPlan, type ExportStatus, type Job, type Media, type Project, type Track } from "./types";
 import { CaptionPanel } from "./ui/CaptionPanel";
 import { ClipPanel } from "./ui/ClipPanel";
 import { drag } from "./ui/controls";
@@ -77,7 +78,7 @@ export function App() {
   const [trackSize, setTrackSize] = useStored<TrackSize>("trackSize", "m");
   const [quality, setQuality] = useStored<Quality>("previewQuality", "auto");
   const [overlays, setOverlays] = useStored<Record<string, boolean>>("overlays", {});
-  const [tab, setTab] = useStored<"media" | "captions" | "pauses">("leftTab", "media");
+  const [tab, setTab] = useStored<"media" | "captions" | "pauses" | "library">("leftTab", "media");
   const [message, setMessage] = useState("");
   const [note, setNote] = useState<{ id: number; text: string } | null>(null);
   const [touched, setTouched] = useState<Set<string>>(new Set());
@@ -584,6 +585,42 @@ export function App() {
     );
   };
 
+  /** Sounds and music from the library: under the playhead, or where they are dropped. */
+  const addLibrary = (item: LibraryItem, atSeconds?: number, track?: string) => {
+    const now = current.current?.project;
+    const music = item.kind === "musik";
+    void call<string>("library_use", {
+      id: item.id,
+      at: atSeconds ?? frameRef.current / fps,
+      // Only a sound track can take it; anywhere else the core picks a free one.
+      track: track && now?.tracks.find((t) => t.id === track)?.kind === "audio" ? track : undefined,
+      fadeIn: music ? 0.5 : undefined,
+      fadeOut: music ? 1.5 : undefined,
+    }).then((said) => {
+      const ids = added(said ? [said] : []);
+      if (ids.length) setSelected(ids.slice(0, 1));
+    });
+  };
+  const startLibraryDrag = (item: LibraryItem, e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const origin = { x: e.clientX, y: e.clientY };
+    let moved = false;
+    drag(
+      e,
+      (m) => {
+        moved ||= Math.hypot(m.clientX - origin.x, m.clientY - origin.y) > 5;
+        if (moved) setGhost({ name: item.title, x: m.clientX, y: m.clientY });
+      },
+      (u) => {
+        setGhost(null);
+        const lane = document.elementFromPoint(u.clientX, u.clientY)?.closest<HTMLElement>(".lane[data-track]");
+        if (!moved || !lane) return;
+        const x = u.clientX - lane.getBoundingClientRect().left;
+        addLibrary(item, dropTime({ duration: item.duration } as Media, Math.max(0, x / zoom), snapOn && !u.altKey), lane.dataset.track);
+      },
+    );
+  };
+
   const group = () => selected.length > 1 && void run({ cmd: "group", clips: selected });
   const ungroup = () => chosen.some((c) => c.clip.group) && void run({ cmd: "ungroup", clips: selected });
   const toggleCurves = () => setCurves((now) => (now.length || !primary ? [] : Object.keys(primary.clip.keys)));
@@ -1021,6 +1058,7 @@ export function App() {
                     ["media", "Medien"],
                     ["captions", "Untertitel"],
                     ["pauses", "Pausen"],
+                    ["library", "Sounds"],
                   ] as const
                 ).map(([id, label]) => (
                   <button type="button" role="tab" aria-selected={tab === id} key={id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
@@ -1038,6 +1076,7 @@ export function App() {
                   importFiles={() => void importFiles()}
                 />
               )}
+              {tab === "library" && <LibraryPanel job={job} add={addLibrary} startDrag={startLibraryDrag} />}
               {tab === "captions" && <CaptionPanel project={project} frame={frame} job={job} seek={seek} />}
               {tab === "pauses" && <PausePanel project={project} pauses={pauses} setPauses={setPauses} togglePause={togglePause} seek={seek} />}
             </aside>

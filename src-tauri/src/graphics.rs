@@ -126,6 +126,7 @@ pub fn scan(project: &mut Project, dir: &Path) -> bool {
                     revision,
                     peaks: None,
                     strip: None,
+                    credit: None,
                 });
                 changed = true;
             }

@@ -84,6 +84,10 @@ pub enum Command {
         #[serde(default)]
         insert: bool,
         params: Option<Map<String, Value>>,
+        /// Volume (0 to 4), fades in seconds: for sounds that come with their own level.
+        volume: Option<f64>,
+        fade_in: Option<f64>,
+        fade_out: Option<f64>,
     },
     Split {
         at: f64,
@@ -822,7 +826,7 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
     let fps = project.timeline.fps;
     let secs = |f: u32| f as f64 / fps as f64;
     match command {
-        Command::AddClip { media, track, at, offset, duration, insert, params } => {
+        Command::AddClip { media, track, at, offset, duration, insert, params, volume, fade_in, fade_out } => {
             if media == ADJUSTMENT && project.media(ADJUSTMENT).is_none() {
                 project.media.push(Media::adjustment());
             }
@@ -874,6 +878,14 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             };
             if let Some(params) = params {
                 set_params(project, &mut clip, params)?;
+            }
+            if let Some(v) = volume.filter(|v| v.is_finite()) {
+                clip.volume = v.clamp(0.0, 4.0);
+            }
+            for (fade, slot) in [(fade_in, &mut clip.fade_in), (fade_out, &mut clip.fade_out)] {
+                if let Some(s) = fade.filter(|s| s.is_finite() && *s > 0.0) {
+                    *slot = frames(s, fps)?.min(clip.duration);
+                }
             }
             if insert {
                 split_track(project, t, start);
@@ -1879,6 +1891,7 @@ mod tests {
             revision: 0,
             peaks: None,
             strip: None,
+            credit: None,
         });
         p
     }

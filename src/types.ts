@@ -129,6 +129,45 @@ export interface CaptionStyle {
   visible: boolean;
 }
 
+export interface LibraryItem {
+  id: string;
+  file: string;
+  kind: "sfx" | "musik";
+  category: string;
+  title: string;
+  creator: string;
+  tags: string[];
+  mood: string[];
+  bpm: number | null;
+  duration: number;
+  gain: number;
+  license: string;
+  credit: string | null;
+  quality: number;
+  issues: string[];
+  rating: number;
+}
+
+export interface LibraryStatus {
+  root: string;
+  sfx: number;
+  musik: number;
+  categories: { kind: "sfx" | "musik"; name: string; count: number }[];
+  missing: number;
+  missingBytes: number;
+}
+
+/** A result of the online search. */
+export interface OnlineSound {
+  id: string;
+  title: string;
+  creator: string;
+  license: string;
+  seconds: number;
+  megabytes: number;
+  page: string;
+}
+
 export interface Beats {
   bpm: number;
   first: number;
@@ -205,7 +244,7 @@ export interface ExportPlan {
 
 export interface Job {
   state: "" | "running" | "done" | "error";
-  what: "" | "install" | "transcribe";
+  what: "" | "install" | "transcribe" | "library";
   progress: number;
   message: string;
 }

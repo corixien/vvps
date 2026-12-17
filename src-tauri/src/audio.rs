@@ -280,6 +280,7 @@ mod tests {
             revision: 0,
             peaks: None,
             strip: None,
+            credit: None,
         });
         p
     }

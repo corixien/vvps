@@ -11,6 +11,7 @@ mod editor;
 mod effects;
 mod export;
 mod graphics;
+mod library;
 mod mcp;
 mod media;
 mod model;
@@ -108,6 +109,15 @@ fn main() {
             api::duck,
             api::cancel_transcribe,
             api::detect_beats,
+            api::library_status,
+            api::library_search,
+            api::library_rate,
+            api::library_online,
+            api::library_fetch,
+            api::library_install,
+            api::library_use,
+            api::library_open,
+            api::credits,
             api::freeze_frame,
             api::reverse_clip,
             api::relink_media,

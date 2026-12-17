@@ -311,6 +311,56 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             let status = editor::export_status(app);
             text(serde_json::to_string(&status).map_err(|e| e.to_string())?)
         }
+        "search_library" => {
+            let _ = crate::library::scan();
+            let query: crate::library::Query = serde_json::from_value(args.clone()).map_err(|e| format!("Suche: {e}"))?;
+            let found = crate::library::search(&query);
+            if found.is_empty() {
+                let status = crate::library::status();
+                return text(format!("Nichts gefunden. In der Bibliothek: {} Sounds, {} Musikstücke. Mit find_online_sounds im Netz suchen oder die Suche lockern.", status["sfx"], status["musik"]));
+            }
+            let lines: Vec<String> = found
+                .iter()
+                .map(|i| {
+                    format!(
+                        "{} | {} | {:.1}s | Lautstärke {} | {} | Qualität {}{}{}",
+                        i.id,
+                        i.title,
+                        i.duration,
+                        i.gain,
+                        crate::library::license_name(&i.license),
+                        i.quality,
+                        i.bpm.map_or(String::new(), |b| format!(" | {b} BPM")),
+                        if i.mood.is_empty() { String::new() } else { format!(" | {}", i.mood.join(", ")) },
+                    )
+                })
+                .collect();
+            text(lines.join("\n"))
+        }
+        "use_library" => {
+            start();
+            did(editor::library_use(app, string("id")?, number("at"), args["track"].as_str().map(String::from), number("volume"), number("duration"), number("fade_in"), number("fade_out"))?)
+        }
+        "find_online_sounds" => {
+            let found = crate::library::search_online(string("query")?, args["kind"].as_str().unwrap_or("sfx"), args["only_cc0"].as_bool().unwrap_or(false), 12)?;
+            if found.is_empty() {
+                return text("Nichts gefunden, anderes Suchwort versuchen (englische Wörter finden mehr).".into());
+            }
+            let lines: Vec<String> = found
+                .iter()
+                .map(|x| format!("{} | {} | {} | {} | {}s | {} MB", x["id"].as_str().unwrap_or(""), x["title"].as_str().unwrap_or(""), x["creator"].as_str().unwrap_or(""), crate::library::license_name(x["license"].as_str().unwrap_or("")), x["seconds"], x["megabytes"]))
+                .collect();
+            text(lines.join("\n"))
+        }
+        "fetch_online_sound" => {
+            start();
+            let item = crate::library::fetch_online(string("id")?, args["kind"].as_str().unwrap_or("sfx"), args["category"].as_str().unwrap_or(""), false)?;
+            text(format!("In der Bibliothek als {} (Qualität {}, Lautstärke {}). Mit use_library einsetzen.", item.id, item.quality, item.gain))
+        }
+        "get_credits" => {
+            let lines = editor::credits(app);
+            text(if lines.is_empty() { "Nichts, was genannt werden muss.".into() } else { lines.join("\n\n") })
+        }
         "detect_beats" => {
             let project = lock(&editor_state.store).project.clone();
             let clips = || project.timeline.tracks.iter().flat_map(|t| &t.clips);

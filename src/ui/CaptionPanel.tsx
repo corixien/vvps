@@ -48,7 +48,7 @@ export function CaptionPanel({ project, frame, job, seek }: { project: Project; 
     });
   };
   const fps = project.fps;
-  const busy = job.state === "running";
+  const busy = job.state === "running" && job.what !== "library";
   const style = project.captionStyle;
 
   useEffect(() => {

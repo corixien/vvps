@@ -124,6 +124,7 @@ pub fn inspect(path: &Path, id: String) -> Result<Media, String> {
         revision: 0,
         peaks: None,
         strip: None,
+        credit: None,
     })
 }
 
@@ -207,7 +208,7 @@ pub fn prepare(media: &Media, dir: &Path) -> Result<(String, String), String> {
 }
 
 /// Like `run`, but hands back what ffmpeg wrote to its log.
-fn log(mut command: Command) -> Result<String, String> {
+pub fn log(mut command: Command) -> Result<String, String> {
     let output = command.output().map_err(|e| format!("ffmpeg lässt sich nicht starten: {e}"))?;
     let text = String::from_utf8_lossy(&output.stderr).into_owned();
     if output.status.success() {

@@ -74,6 +74,9 @@ pub struct Media {
     /// Small pictures side by side, for the clips in the timeline.
     #[serde(default)]
     pub strip: Option<String>,
+    /// The line to show with it when its license asks for one (sounds from the library).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<String>,
 }
 
 impl Media {
@@ -94,6 +97,7 @@ impl Media {
             revision: 0,
             peaks: None,
             strip: None,
+            credit: None,
         }
     }
 }

@@ -209,6 +209,56 @@ pub async fn detect_beats(app: AppHandle, media: String) -> Result<Value, String
 }
 
 #[tauri::command]
+pub async fn library_status(app: AppHandle) -> Result<Value, String> {
+    use tauri::Manager;
+    let _ = app.asset_protocol_scope().allow_directory(crate::library::root(), true);
+    let _ = crate::library::scan();
+    Ok(crate::library::status())
+}
+
+#[tauri::command]
+pub async fn library_search(query: Value) -> Result<Value, String> {
+    let query: crate::library::Query = serde_json::from_value(query).map_err(|e| e.to_string())?;
+    Ok(json!(crate::library::search(&query)))
+}
+
+#[tauri::command]
+pub async fn library_rate(id: String, rating: i32) -> Result<(), String> {
+    crate::library::rate(&id, rating)
+}
+
+#[tauri::command]
+pub async fn library_online(query: String, kind: String, only_cc0: bool) -> Result<Value, String> {
+    crate::library::search_online(&query, &kind, only_cc0, 15).map(|r| json!(r))
+}
+
+#[tauri::command]
+pub async fn library_fetch(id: String, kind: String) -> Result<Value, String> {
+    crate::library::fetch_online(&id, &kind, "", false).map(|i| json!(i))
+}
+
+#[tauri::command]
+pub async fn library_install(app: AppHandle) -> Result<(), String> {
+    editor::library_install(&app)
+}
+
+#[tauri::command]
+pub async fn library_use(app: AppHandle, id: String, at: Option<f64>, track: Option<String>, volume: Option<f64>, duration: Option<f64>, fade_in: Option<f64>, fade_out: Option<f64>) -> Result<String, String> {
+    editor::library_use(&app, &id, at, track, volume, duration, fade_in, fade_out)
+}
+
+#[tauri::command]
+pub fn library_open() -> Result<(), String> {
+    crate::library::ensure_folders();
+    std::process::Command::new("explorer.exe").arg(crate::library::root()).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn credits(app: AppHandle) -> Vec<String> {
+    editor::credits(&app)
+}
+
+#[tauri::command]
 pub fn cancel_transcribe() {
     crate::speech::cancel();
 }
