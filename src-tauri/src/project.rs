@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-const FILES: [(&str, &str); 8] = [
+const FILES: [(&str, &str); 11] = [
     (".claude/skills/video-design/SKILL.md", include_str!("../templates/video-design.md")),
     (".claude/skills/grafiken/SKILL.md", include_str!("../templates/grafiken.md")),
     ("CLAUDE.md", include_str!("../templates/CLAUDE.md")),
@@ -13,7 +13,13 @@ const FILES: [(&str, &str); 8] = [
     (".claude/skills/edit-montage/SKILL.md", include_str!("../templates/edit-montage.md")),
     (".claude/skills/erklaervideo/SKILL.md", include_str!("../templates/erklaervideo.md")),
     (".claude/skills/sound-musik/SKILL.md", include_str!("../templates/sound-musik.md")),
+    (".claude/skills/trailer/SKILL.md", include_str!("../templates/trailer.md")),
+    (".claude/skills/doku/SKILL.md", include_str!("../templates/doku.md")),
+    (".claude/skills/vlog/SKILL.md", include_str!("../templates/vlog.md")),
 ];
+
+/// Earlier versions of files that may be replaced by a newer one as long as nobody edited them.
+const OLDER: [(&str, &str); 1] = [(".claude/skills/shorts/SKILL.md", include_str!("../templates/shorts.v1.md"))];
 
 fn write(path: &Path, content: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
@@ -55,7 +61,8 @@ fn untouched(path: &Path, old: &str) -> bool {
 pub fn prepare(dir: &Path, port: u16, token: &str) -> Result<(), String> {
     for (name, content) in FILES {
         let path = dir.join(name);
-        let outdated = name == "CLAUDE.md" && [FIRST_INSTRUCTIONS, SECOND_INSTRUCTIONS].iter().any(|old| untouched(&path, old));
+        let outdated = (name == "CLAUDE.md" && [FIRST_INSTRUCTIONS, SECOND_INSTRUCTIONS].iter().any(|old| untouched(&path, old)))
+            || OLDER.iter().any(|(file, old)| *file == name && untouched(&path, old));
         if !path.exists() || outdated {
             write(&path, content)?;
         }
