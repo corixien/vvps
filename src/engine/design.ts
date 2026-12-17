@@ -20,7 +20,7 @@ export interface Colors {
   onAccent: string;
 }
 
-export type AnimKind = "none" | "fade" | "up" | "down" | "left" | "right" | "scale" | "pop" | "wipe" | "growX" | "growY" | "slideIn" | "scroll";
+export type AnimKind = "none" | "fade" | "up" | "down" | "left" | "right" | "scale" | "pop" | "wipe" | "growX" | "growY" | "slideIn" | "scroll" | "focus" | "spread" | "flicker" | "rise" | "swing";
 
 /** One shape or text of a graphic. Colours are hex values or tokens like `@accent`. */
 export interface DesignElement {
@@ -137,7 +137,7 @@ export const STYLES: { id: Style; label: string; about: string }[] = [
   { id: "minimal", label: "Minimal", about: "Text mit kleinem Strich" },
 ];
 
-/** The ten designs that come with the app; the same file is read by the core, see `set_design`. */
+/** The designs that come with the app; the same file is read by the core, see `set_design`. */
 export const PRESETS: Design[] = presets as unknown as Design[];
 
 /** The design that is in effect: the one of the project, or the first preset. */

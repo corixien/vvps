@@ -2161,7 +2161,7 @@ mod tests {
         assert!(run(&mut p, json!({"cmd":"set_design","preset":"nix"})).is_err());
         run(&mut p, json!({"cmd":"set_design","preset":"klar"})).unwrap();
         assert!(p.timeline.design.is_none());
-        assert_eq!(DESIGNS.len(), 10);
+        assert_eq!(DESIGNS.len(), 11);
     }
 
     #[test]

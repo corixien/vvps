@@ -8,6 +8,14 @@ description: Das Video-Design des Projekts (Farben, Schriften, Formen, Bewegung)
 Der Mensch wählt unter **Video Design** ein Design für das ganze Video. `get_project` zeigt es unter
 `design` (mit `notes`: Charakter, Bewegung, Ideen) und die anderen unter `verfuegbare_designs`.
 
+## Eigene Animationen je Design
+
+Jedes Design bringt eigene Standard-Animationen für Bauchbinde, Titel, Zahl und mehr mit (`motion.anims`,
+je „Vorlage.Element“, z. B. `titel.titel`): Zeitung und Magazin lassen Text hinter einer Linie aufsteigen,
+Neon flackert an, Terminal tippt, Kino und Trailer ziehen Buchstaben zusammen und stellen scharf, Sport
+schlägt von der Seite ein, Mango und Handschrift schwingen ein, Pastell wächst sanft. Eigene Grafiken
+sollen dieselben Bewegungen benutzen (`focus`, `spread`, `flicker`, `rise`, `swing`).
+
 ## Regeln
 
 - **Benutze immer das gewählte Design**: Farben aus `design.colors`, Schriften aus `design.fonts`,
@@ -116,6 +124,17 @@ Filmisch: Großbuchstaben (Bebas Neue / Oswald), Gold auf Schwarz, nur Linien.
 - **Vorlagen für Motion Graphics:**
   - Abspann-/Titelkarte: Name groß, Rolle klein darunter, Goldlinie dazwischen.
   - Letterbox-Balken, die für einen Titel ein- und wieder ausfahren.
+
+### Trailer (`trailer`)
+
+Hollywood-Trailer: Schwarz und Weiß, hoher Kontrast, Playfair in Großbuchstaben mit weitem Abstand, Oswald fürs Kleingedruckte.
+
+- Stil: linie, Großbuchstaben; Schriften Playfair Display / Oswald; Hauptfarbe #ffffff, zweite #8c8c8c
+- **Bewegung:** Schwer und langsam (Tempo 0,6): Titel stehen weit gesperrt und ziehen sich in 2 s zusammen, Untertitel und Zahlen werden aus der Unschärfe scharf, Namen steigen hinter einer Linie auf; Fläche hinter dem Text bis 85 %. Kein Poppen.
+- **Für das Video selbst:** Effekt `mono` 1.0, dazu Kontrast und leichte `vignette`, `grain` 0.15, `g:kinobalken` über die ganze Länge.
+- **Vorlagen für Motion Graphics:**
+  - Titelkarten nacheinander: `g:vorspann`, große Zahl („3 Tage“), dann der Filmtitel mit `g:titel`; dazwischen 0,5 s Schwarz.
+  - Sound: `riser` vor jedem Titel, `impact` beim Zusammenziehen, sonst Stille.
 
 ### Sport (`sport`)
 

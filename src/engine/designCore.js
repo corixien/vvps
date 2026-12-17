@@ -269,7 +269,22 @@
     const tk = tokens(design);
     counter = 0;
     const gen = GENERATORS[kind];
-    return gen ? gen(tk) : [];
+    return gen ? withMotion(kind, gen(tk), tk) : [];
+  }
+
+  /**
+   * The animations a design brings of its own: `motion.anims` maps "kind.element" to changes of that
+   * element (its `anim`, and anything else such as `spacing` or `reveal`).
+   */
+  function withMotion(kind, elements, tk) {
+    const own = tk.motion && tk.motion.anims;
+    if (!own) return elements;
+    return elements.map((el) => {
+      const change = own[`${kind}.${el.id}`];
+      if (!change) return el;
+      const { anim, ...rest } = change;
+      return { ...el, ...rest, anim: anim ? { ...(el.anim || {}), ...anim } : el.anim };
+    });
   }
 
   /** The elements of a kind: the edited ones of the design, or the ones its tokens give. */
@@ -463,7 +478,9 @@
     const { v, enter, leave, kind, dist } = visibility(el, tk, t, duration);
     if (v <= 0.001 && kind !== "slideIn") return;
     ctx.save();
-    let alpha = (el.alpha ?? 1) * (kind === "none" ? 1 - leave : kind === "pop" || kind.startsWith("slide") ? 1 : clamp(v * 1.6));
+    let alpha = (el.alpha ?? 1) * (kind === "none" ? 1 - leave : kind === "pop" || kind === "rise" || kind.startsWith("slide") ? (kind === "rise" ? 1 - leave : 1) : clamp(v * 1.6));
+    // Flickering on: the light stutters until it stays.
+    if (kind === "flicker" && enter < 0.999) alpha *= noise(Math.floor(t * 30)) > 0.35 ? 1 : 0.2;
     if (kind === "pop") alpha = (el.alpha ?? 1) * clamp(v * 2.2) * (1 - leave);
     const cx = r.x + r.w / 2;
     const cy = r.y + r.h / 2;
@@ -473,6 +490,27 @@
       ctx.translate(-cx, -cy);
     }
     switch (kind) {
+      case "focus": {
+        // Out of focus into focus, with a little push in.
+        const zoom = 1 + 0.06 * (1 - v);
+        ctx.translate(cx, cy);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-cx, -cy);
+        ctx.filter = `blur(${(1 - v) * 26 * (Math.min(W, H) / 1080)}px)`;
+        break;
+      }
+      case "rise":
+        // Comes up from behind an invisible line.
+        ctx.beginPath();
+        ctx.rect(r.x - 60, r.y - 30, r.w + 120, r.h + 60);
+        ctx.clip();
+        ctx.translate(0, (1 - enter) * (r.h + 40));
+        break;
+      case "swing":
+        ctx.translate(r.x, r.y + r.h);
+        ctx.rotate((1 - v) * -0.2);
+        ctx.translate(-r.x, -(r.y + r.h) + (1 - v) * 40);
+        break;
       case "scroll": {
         const k = clamp(t / Math.max(0.01, duration));
         ctx.translate(0, H * (1 - k) - r.h * k);
@@ -545,7 +583,9 @@
     const { el, size: s, rect: r } = item;
     if (!s || !s.lines.length) return;
     ctx.font = fontOf(tk, el, s.size, s.weight);
-    ctx.letterSpacing = `${el.spacing || 0}px`;
+    // The letters start far apart and draw together.
+    const spread = el.anim && el.anim.kind === "spread" ? (1 - v) * s.size * 0.45 : 0;
+    ctx.letterSpacing = `${(el.spacing || 0) + spread}px`;
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
     ctx.fillStyle = colorOf(tk, el.color);
@@ -610,13 +650,21 @@
             ctx.restore();
           }
         }
+        let written = line;
+        if (el.reveal === "chars") {
+          // Typed letter by letter.
+          const total = s.lines.join("").length;
+          const done = Math.floor(total * prog(t, (el.anim && el.anim.delay) || 0, Math.max(0.3, total * 0.045)));
+          const before = s.lines.slice(0, row).join("").length;
+          written = line.slice(0, Math.max(0, Math.min(line.length, done - before)));
+        }
         if (el.strokeW) {
           ctx.lineWidth = el.strokeW;
           ctx.strokeStyle = colorOf(tk, el.strokeColor || "@bg");
           ctx.lineJoin = "round";
-          ctx.strokeText(line, x, y);
+          ctx.strokeText(written, x, y);
         }
-        ctx.fillText(line, x, y);
+        ctx.fillText(written, x, y);
       }
     });
     ctx.letterSpacing = "0px";

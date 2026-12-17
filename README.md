@@ -10,8 +10,8 @@ Stichpunkte, Balkendiagramm, Zahl, Markierung, Kapitel) und Formen (Rechteck, Kr
 Stern, Pfeil, Linie) mit Füll- und Randfarbe, Randdicke, Randart und Ecken (rund, spitz, abgeschrägt). Eigene Grafiken aus dem Projekt
 stehen getrennt darunter und lassen sich dort löschen. Texte ändert man beim ausgewählten Clip
 unter **Inhalt**. Das Aussehen aller Vorlagen zusammen (Farben, Schriften, Formen, Bewegung) steht
-im Menü **Video Design**: zehn fertige Designs, dazu ein Editor, in dem man Teile im Bild
-verschiebt, vergrößert, ergänzt und entfernt und eigene Designs speichert. Die zehn mitgelieferten
+im Menü **Video Design**: elf fertige Designs (darunter ein schwarz-weißer Hollywood-Trailer), jedes mit eigenen Animationen für Titel, Bauchbinde und Zahl (aufsteigen, scharfstellen, flackern, tippen, einschwingen), dazu ein Editor, in dem man Teile im Bild
+verschiebt, vergrößert, ergänzt und entfernt und eigene Designs speichert. Die mitgelieferten
 Schriften sind frei lizenziert (`src/assets/fonts/README.md`). Claude benutzt für alles, was er zeichnet, das gewählte Design und fragt nach, wenn du es geändert hast und eigene Motion Graphics im Projekt liegen (Skill `video-design` mit Vorlagen je Design). Claude kann eigene Grafiken schreiben. Jede ist eine kleine
 JavaScript-Datei in `grafiken/` im Projektordner und läuft abgeschottet, ohne Zugriff auf App
 oder Netz.

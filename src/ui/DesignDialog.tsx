@@ -47,6 +47,11 @@ const ANIMS = [
   { value: "growX", label: "Breite wächst" },
   { value: "growY", label: "Höhe wächst" },
   { value: "scroll", label: "Durchlaufen" },
+  { value: "focus", label: "Scharfstellen" },
+  { value: "spread", label: "Buchstaben ziehen zusammen" },
+  { value: "flicker", label: "Flackern" },
+  { value: "rise", label: "Hinter Linie aufsteigen" },
+  { value: "swing", label: "Einschwingen" },
 ];
 
 const TYPE_NAMES: Record<string, string> = {

@@ -146,3 +146,12 @@ Stile Kurzvideo, Erklärvideo, Trailer, Doku; Sound zu Übergängen abschaltbar.
 - 6 neue Effekte (Lichtleck, Scanlines, Linsenfehler, Takt-Puls, Kinolook, Wellen) und mehr Bewegungen im Menü
   Animation (Zoom-Puls, Handkamera, Hereindrehen, Herunterfallen, Hereinzoomen, Wegdrehen, Hinauszoomen).
 - Als Nächstes: das Gespräch übers Training an Videos, Trailern und Filmen.
+
+## Trailer-Design und Animationen je Design (17.12.2026)
+
+- Neues Design `trailer`: Schwarz-Weiß, Playfair Display und Oswald in Großbuchstaben, Tempo 0,6.
+- Jedes Design kann eigene Animationen mitbringen: `motion.anims` in `designs.json` ändert Elemente je
+  „Vorlage.Element“ (Animation, Buchstabenabstand, `reveal`). Neue Animationsarten: `focus` (aus der
+  Unschärfe), `spread` (Buchstaben ziehen zusammen), `flicker`, `rise` (hinter einer Linie aufsteigen),
+  `swing`; Text kann mit `reveal: "chars"` getippt werden. Alle zehn älteren Designs haben jetzt eigene.
+

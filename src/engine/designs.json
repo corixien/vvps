@@ -1,342 +1,803 @@
 [
- {
-  "id": "klar",
-  "name": "Klar",
-  "style": "balken",
-  "colors": {
-   "panel": "#17202c",
-   "text": "#f3f6f9",
-   "muted": "#aac3e1",
-   "accent2": "#ffd166",
-   "onPanel": "#f3f6f9",
-   "onAccent": "#0f1620",
-   "bg": "#0f1620",
-   "accent": "#5b8fce"
+  {
+    "id": "klar",
+    "name": "Klar",
+    "style": "balken",
+    "colors": {
+      "panel": "#17202c",
+      "text": "#f3f6f9",
+      "muted": "#aac3e1",
+      "accent2": "#ffd166",
+      "onPanel": "#f3f6f9",
+      "onAccent": "#0f1620",
+      "bg": "#0f1620",
+      "accent": "#5b8fce"
+    },
+    "fonts": {
+      "heading": "Segoe UI Variable Display",
+      "body": "Segoe UI Variable Display"
+    },
+    "radius": 20,
+    "weight": 700,
+    "motion": {
+      "style": "schnell",
+      "speed": 1
+    },
+    "upper": false,
+    "notes": {
+      "about": "Sachlich und ruhig: dunkle Fläche mit Farbbalken, Segoe UI.",
+      "motion": "Einblenden von links oder unten mit schnellem Auslaufen (expo, 0,5–0,7 s), nacheinander mit 0,1 s Versatz; wenig Bewegung, viel Luft; Balken zuerst, Text danach.",
+      "ideas": [
+        "Pfeil oder Kreis auf eine Stelle: Linie in Hauptfarbe zieht sich auf, Beschriftung poppt dahinter ein.",
+        "Daten-Callout: dunkle Karte mit Zahl in Hauptfarbe, die hochzählt."
+      ]
+    }
   },
-  "fonts": {
-   "heading": "Segoe UI Variable Display",
-   "body": "Segoe UI Variable Display"
+  {
+    "id": "zeitung",
+    "name": "Zeitung",
+    "style": "linie",
+    "colors": {
+      "panel": "#14110f",
+      "text": "#faf6ee",
+      "muted": "#d8cfbd",
+      "accent2": "#f2c14e",
+      "onPanel": "#f3f6f9",
+      "onAccent": "#14110f",
+      "bg": "#14110f",
+      "accent": "#d1344a"
+    },
+    "fonts": {
+      "heading": "Playfair Display",
+      "body": "Inter"
+    },
+    "radius": 2,
+    "weight": 800,
+    "motion": {
+      "style": "weich",
+      "speed": 0.9,
+      "anims": {
+        "titel.titel": {
+          "reveal": "none",
+          "anim": {
+            "kind": "rise",
+            "delay": 0.1,
+            "dur": 0.9
+          }
+        },
+        "titel.untertitel": {
+          "anim": {
+            "kind": "focus",
+            "delay": 0.55,
+            "dur": 0.8
+          }
+        },
+        "bauchbinde.name": {
+          "anim": {
+            "kind": "rise",
+            "delay": 0.3,
+            "dur": 0.7
+          }
+        },
+        "bauchbinde.zusatz": {
+          "anim": {
+            "kind": "rise",
+            "delay": 0.42,
+            "dur": 0.7
+          }
+        },
+        "zahl.zahl": {
+          "anim": {
+            "kind": "focus",
+            "delay": 0.15,
+            "dur": 0.9
+          }
+        }
+      }
+    },
+    "upper": false,
+    "notes": {
+      "about": "Redaktionell: Serifenüberschriften (Playfair), keine Flächen, nur Text mit Unterstreichung.",
+      "motion": "Weiche, langsame Einblendungen (Tempo 0,9), Wörter steigen einzeln aus einer Linie auf; Unterstreichung zieht sich auf; keine Federn, keine Sprünge.",
+      "ideas": [
+        "Zitat: große Serifenzeile mit roter Linie davor, Quelle klein darunter.",
+        "Schlagzeilen-Einblendung: Wort für Wort aufsteigen, danach Linie."
+      ]
+    }
   },
-  "radius": 20,
-  "weight": 700,
-  "motion": {
-   "style": "schnell",
-   "speed": 1
+  {
+    "id": "neon",
+    "name": "Neon Nacht",
+    "style": "karte",
+    "colors": {
+      "panel": "#170f3a",
+      "text": "#f3f6f9",
+      "muted": "#b9a8ff",
+      "accent2": "#ff3df2",
+      "onPanel": "#f3f6f9",
+      "onAccent": "#0b0720",
+      "bg": "#0b0720",
+      "accent": "#00e5ff"
+    },
+    "fonts": {
+      "heading": "Space Grotesk",
+      "body": "Space Grotesk"
+    },
+    "radius": 14,
+    "weight": 700,
+    "motion": {
+      "style": "federnd",
+      "speed": 1.1,
+      "anims": {
+        "bauchbinde.panel": {
+          "anim": {
+            "kind": "flicker",
+            "delay": 0.1,
+            "dur": 0.6
+          }
+        },
+        "bauchbinde.name": {
+          "anim": {
+            "kind": "flicker",
+            "delay": 0.35,
+            "dur": 0.5
+          }
+        },
+        "bauchbinde.zusatz": {
+          "anim": {
+            "kind": "flicker",
+            "delay": 0.5,
+            "dur": 0.5
+          }
+        },
+        "titel.titel": {
+          "reveal": "none",
+          "anim": {
+            "kind": "flicker",
+            "delay": 0.1,
+            "dur": 0.7
+          }
+        },
+        "zahl.zahl": {
+          "anim": {
+            "kind": "flicker",
+            "delay": 0.1,
+            "dur": 0.7
+          }
+        }
+      }
+    },
+    "upper": false,
+    "notes": {
+      "about": "Nachts, Technik: dunkle Karten mit Neon-Rand in Cyan und Magenta, Space Grotesk.",
+      "motion": "Federnd (Tempo 1,1): Karten poppen auf, Ränder leuchten (Schatten in Randfarbe), Zahlen zählen schnell; Glühen nur auf Akzenten.",
+      "ideas": [
+        "HUD-Rahmen um einen Bildteil: vier Ecken ziehen sich auf, Label oben links.",
+        "Zähler mit Leuchtspur: Zahl in Cyan, dünne Magenta-Linie wächst darunter."
+      ]
+    }
   },
-  "upper": false,
-  "notes": {
-   "about": "Sachlich und ruhig: dunkle Fläche mit Farbbalken, Segoe UI.",
-   "motion": "Einblenden von links oder unten mit schnellem Auslaufen (expo, 0,5–0,7 s), nacheinander mit 0,1 s Versatz; wenig Bewegung, viel Luft; Balken zuerst, Text danach.",
-   "ideas": [
-    "Pfeil oder Kreis auf eine Stelle: Linie in Hauptfarbe zieht sich auf, Beschriftung poppt dahinter ein.",
-    "Daten-Callout: dunkle Karte mit Zahl in Hauptfarbe, die hochzählt."
-   ]
+  {
+    "id": "mango",
+    "name": "Mango",
+    "style": "kasten",
+    "colors": {
+      "panel": "#1b1405",
+      "text": "#fff8e6",
+      "muted": "#c3cfdd",
+      "accent2": "#ff5d73",
+      "onPanel": "#f3f6f9",
+      "onAccent": "#1b1405",
+      "bg": "#1b1405",
+      "accent": "#ffb100"
+    },
+    "fonts": {
+      "heading": "Montserrat",
+      "body": "Montserrat"
+    },
+    "radius": 0,
+    "weight": 800,
+    "motion": {
+      "style": "schnell",
+      "speed": 1.15,
+      "anims": {
+        "bauchbinde.panel": {
+          "anim": {
+            "kind": "growX",
+            "delay": 0.1,
+            "dur": 0.45
+          }
+        },
+        "bauchbinde.name": {
+          "anim": {
+            "kind": "swing",
+            "delay": 0.3,
+            "dur": 0.5
+          }
+        },
+        "bauchbinde.zusatz": {
+          "anim": {
+            "kind": "swing",
+            "delay": 0.4,
+            "dur": 0.5
+          }
+        },
+        "titel.titel": {
+          "reveal": "none",
+          "anim": {
+            "kind": "swing",
+            "delay": 0.05,
+            "dur": 0.6
+          }
+        }
+      }
+    },
+    "upper": false,
+    "notes": {
+      "about": "Laut und fröhlich: kräftige Kästen in Gelb-Orange, Montserrat, keine Rundung.",
+      "motion": "Schnell (Tempo 1,15): Kästen schieben von der Seite herein, Text kommt 0,1 s später; harte Kanten, wenig Weichheit; Ausgang schnell zur Seite.",
+      "ideas": [
+        "Sticker: schräg gedrehter Kasten (−4°) mit kurzem Text, poppt auf.",
+        "Preis-/Zahl-Badge: Kasten in Hauptfarbe, Zahl in dunkel, wippt kurz."
+      ]
+    }
+  },
+  {
+    "id": "terminal",
+    "name": "Terminal",
+    "style": "karte",
+    "colors": {
+      "panel": "#0b2415",
+      "text": "#c9ffd8",
+      "muted": "#6fcf97",
+      "accent2": "#ffd84a",
+      "onPanel": "#c9ffd8",
+      "onAccent": "#06140b",
+      "bg": "#06140b",
+      "accent": "#39ff88"
+    },
+    "fonts": {
+      "heading": "JetBrains Mono",
+      "body": "JetBrains Mono"
+    },
+    "radius": 4,
+    "weight": 700,
+    "motion": {
+      "style": "linear",
+      "speed": 1.2,
+      "anims": {
+        "bauchbinde.name": {
+          "reveal": "chars",
+          "anim": {
+            "kind": "none",
+            "delay": 0.35,
+            "dur": 0.5
+          }
+        },
+        "bauchbinde.zusatz": {
+          "reveal": "chars",
+          "anim": {
+            "kind": "none",
+            "delay": 0.8,
+            "dur": 0.5
+          }
+        },
+        "titel.titel": {
+          "reveal": "chars",
+          "anim": {
+            "kind": "none",
+            "delay": 0.1,
+            "dur": 0.5
+          }
+        },
+        "titel.untertitel": {
+          "reveal": "chars",
+          "anim": {
+            "kind": "none",
+            "delay": 1.0,
+            "dur": 0.5
+          }
+        }
+      }
+    },
+    "upper": false,
+    "notes": {
+      "about": "Hacker-Look: grüne Schrift auf fast schwarzem Grün, JetBrains Mono, eckige Karten.",
+      "motion": "Linear und schnell (Tempo 1,2): Text tippt Zeichen für Zeichen, Cursor-Block blinkt; harte Schnitte statt Weichzeichnen.",
+      "ideas": [
+        "Terminal-Zeile: '$ befehl' tippt sich, danach Ausgabe-Zeilen nacheinander.",
+        "Fortschrittsbalken aus Blockzeichen, der sich füllt."
+      ]
+    }
+  },
+  {
+    "id": "kino",
+    "name": "Kino",
+    "style": "linie",
+    "colors": {
+      "panel": "#000000",
+      "text": "#f2f2f2",
+      "muted": "#bdbdbd",
+      "accent2": "#f2f2f2",
+      "onPanel": "#f3f6f9",
+      "onAccent": "#000000",
+      "bg": "#000000",
+      "accent": "#d4af37"
+    },
+    "fonts": {
+      "heading": "Bebas Neue",
+      "body": "Oswald"
+    },
+    "radius": 0,
+    "weight": 400,
+    "motion": {
+      "style": "weich",
+      "speed": 0.75,
+      "anims": {
+        "titel.titel": {
+          "reveal": "none",
+          "spacing": 6,
+          "anim": {
+            "kind": "spread",
+            "delay": 0.1,
+            "dur": 1.4
+          }
+        },
+        "titel.untertitel": {
+          "anim": {
+            "kind": "focus",
+            "delay": 0.7,
+            "dur": 1.0
+          }
+        },
+        "bauchbinde.name": {
+          "spacing": 3,
+          "anim": {
+            "kind": "spread",
+            "delay": 0.35,
+            "dur": 0.9
+          }
+        },
+        "bauchbinde.zusatz": {
+          "anim": {
+            "kind": "focus",
+            "delay": 0.6,
+            "dur": 0.9
+          }
+        },
+        "zahl.zahl": {
+          "anim": {
+            "kind": "focus",
+            "delay": 0.15,
+            "dur": 1.0
+          }
+        }
+      }
+    },
+    "upper": true,
+    "notes": {
+      "about": "Filmisch: Großbuchstaben (Bebas Neue / Oswald), Gold auf Schwarz, nur Linien.",
+      "motion": "Sehr ruhig (Tempo 0,75): lange Einblendungen (0,9–1,2 s), Buchstabenabstand wächst leicht beim Einblenden, Goldlinie zieht von der Mitte nach außen; kein Poppen.",
+      "ideas": [
+        "Abspann-/Titelkarte: Name groß, Rolle klein darunter, Goldlinie dazwischen.",
+        "Letterbox-Balken, die für einen Titel ein- und wieder ausfahren."
+      ]
+    }
+  },
+  {
+    "id": "trailer",
+    "name": "Trailer",
+    "style": "linie",
+    "colors": {
+      "panel": "#0a0a0a",
+      "text": "#f5f5f5",
+      "muted": "#a6a6a6",
+      "accent2": "#8c8c8c",
+      "onPanel": "#f5f5f5",
+      "onAccent": "#000000",
+      "bg": "#000000",
+      "accent": "#ffffff"
+    },
+    "fonts": {
+      "heading": "Playfair Display",
+      "body": "Oswald"
+    },
+    "radius": 0,
+    "weight": 800,
+    "upper": true,
+    "motion": {
+      "style": "weich",
+      "speed": 0.6,
+      "anims": {
+        "titel.dim": {
+          "alpha": 0.85,
+          "anim": {
+            "kind": "fade",
+            "delay": 0,
+            "dur": 1.2
+          }
+        },
+        "titel.titel": {
+          "reveal": "none",
+          "spacing": 14,
+          "size": 140,
+          "anim": {
+            "kind": "spread",
+            "delay": 0.3,
+            "dur": 2.0
+          }
+        },
+        "titel.mark": {
+          "anim": {
+            "kind": "wipe",
+            "delay": 1.0,
+            "dur": 1.2
+          }
+        },
+        "titel.untertitel": {
+          "spacing": 12,
+          "anim": {
+            "kind": "focus",
+            "delay": 1.3,
+            "dur": 1.2
+          }
+        },
+        "bauchbinde.panel": {
+          "anim": {
+            "kind": "wipe",
+            "delay": 0.2,
+            "dur": 1.0
+          }
+        },
+        "bauchbinde.name": {
+          "spacing": 4,
+          "anim": {
+            "kind": "rise",
+            "delay": 0.4,
+            "dur": 0.9
+          }
+        },
+        "bauchbinde.zusatz": {
+          "spacing": 5,
+          "anim": {
+            "kind": "focus",
+            "delay": 0.9,
+            "dur": 0.9
+          }
+        },
+        "zahl.dim": {
+          "alpha": 0.85
+        },
+        "zahl.zahl": {
+          "anim": {
+            "kind": "focus",
+            "delay": 0.1,
+            "dur": 1.3
+          }
+        },
+        "zahl.text": {
+          "spacing": 6,
+          "anim": {
+            "kind": "focus",
+            "delay": 1.0,
+            "dur": 1.0
+          }
+        },
+        "kapitel.titel": {
+          "spacing": 10,
+          "anim": {
+            "kind": "spread",
+            "delay": 0.5,
+            "dur": 1.4
+          }
+        },
+        "vorspann.titel": {
+          "anim": {
+            "kind": "spread",
+            "delay": 0.6,
+            "dur": 1.8
+          }
+        },
+        "zitat.zitat": {
+          "anim": {
+            "kind": "focus",
+            "delay": 0.3,
+            "dur": 1.2
+          }
+        }
+      }
+    },
+    "notes": {
+      "about": "Hollywood-Trailer: Schwarz und Weiß, hoher Kontrast, Playfair in Großbuchstaben mit weitem Abstand, Oswald für Kleingedrucktes. Keine Farbe.",
+      "motion": "Schwer und langsam (Tempo 0,6): Titel stehen erst als weit gesperrte Buchstaben und ziehen sich in 2 s zusammen, Untertitel und Zahlen werden aus der Unschärfe scharf (focus), Namen steigen hinter einer Linie auf (rise). Dunkle Fläche hinter dem Text bis 85 %. Kein Poppen, kein Federn.",
+      "ideas": [
+        "Für das Video selbst passend: Effekt mono (1.0), dazu Kontrast und leichte vignette, grain 0.15; Kinobalken (g:kinobalken) über die ganze Länge.",
+        "Titelkarten nacheinander: g:vorspann („Ein Film von“), große Zahl für die Spannung (z. B. „3 Tage“), dann der Filmtitel mit g:titel; dazwischen 0,5 s Schwarz.",
+        "Sound passend: riser vor jedem Titel, impact beim Zusammenziehen des Titels, sonst Stille."
+      ]
+    }
+  },
+  {
+    "id": "sport",
+    "name": "Sport",
+    "style": "kasten",
+    "colors": {
+      "panel": "#101114",
+      "text": "#ffffff",
+      "muted": "#d6d8de",
+      "accent2": "#ffd60a",
+      "onPanel": "#f3f6f9",
+      "onAccent": "#ffffff",
+      "bg": "#101114",
+      "accent": "#e63946"
+    },
+    "fonts": {
+      "heading": "Oswald",
+      "body": "Oswald"
+    },
+    "radius": 0,
+    "weight": 700,
+    "motion": {
+      "style": "schnell",
+      "speed": 1.4,
+      "anims": {
+        "bauchbinde.panel": {
+          "anim": {
+            "kind": "left",
+            "delay": 0,
+            "dur": 0.4,
+            "dist": 1400
+          }
+        },
+        "bauchbinde.name": {
+          "anim": {
+            "kind": "swing",
+            "delay": 0.2,
+            "dur": 0.4
+          }
+        },
+        "bauchbinde.zusatz": {
+          "anim": {
+            "kind": "swing",
+            "delay": 0.28,
+            "dur": 0.4
+          }
+        },
+        "titel.titel": {
+          "reveal": "none",
+          "anim": {
+            "kind": "left",
+            "delay": 0,
+            "dur": 0.45,
+            "dist": 900
+          }
+        },
+        "titel.untertitel": {
+          "anim": {
+            "kind": "left",
+            "delay": 0.12,
+            "dur": 0.4,
+            "dist": 600
+          }
+        },
+        "zahl.zahl": {
+          "anim": {
+            "kind": "swing",
+            "delay": 0.05,
+            "dur": 0.45
+          }
+        }
+      }
+    },
+    "upper": true,
+    "notes": {
+      "about": "Energie: rote Kästen, Großbuchstaben Oswald, harte Kanten.",
+      "motion": "Sehr schnell (Tempo 1,4): Kästen schlagen von der Seite ein, leichte Überschwinger, Zahlen zählen in 0,6 s; kurze Verweildauer (2–3 s).",
+      "ideas": [
+        "Score-/Statistik-Leiste: roter Kasten mit Name links, Zahl rechts, schlägt von links ein.",
+        "Highlight-Streifen: diagonaler Balken wischt über das Bild, Text darin."
+      ]
+    }
+  },
+  {
+    "id": "magazin",
+    "name": "Magazin",
+    "style": "karte",
+    "colors": {
+      "panel": "#f6f1ea",
+      "text": "#fbf7f0",
+      "muted": "#e3d9ca",
+      "accent2": "#2f6f73",
+      "onPanel": "#2a211c",
+      "onAccent": "#ffffff",
+      "bg": "#1f1a17",
+      "accent": "#b5542f"
+    },
+    "fonts": {
+      "heading": "DM Serif Display",
+      "body": "Montserrat"
+    },
+    "radius": 10,
+    "weight": 400,
+    "motion": {
+      "style": "weich",
+      "speed": 1,
+      "anims": {
+        "titel.titel": {
+          "reveal": "none",
+          "anim": {
+            "kind": "rise",
+            "delay": 0.1,
+            "dur": 0.9
+          }
+        },
+        "bauchbinde.name": {
+          "anim": {
+            "kind": "rise",
+            "delay": 0.3,
+            "dur": 0.7
+          }
+        },
+        "bauchbinde.zusatz": {
+          "anim": {
+            "kind": "rise",
+            "delay": 0.42,
+            "dur": 0.7
+          }
+        },
+        "zahl.zahl": {
+          "anim": {
+            "kind": "focus",
+            "delay": 0.15,
+            "dur": 0.9
+          }
+        }
+      }
+    },
+    "upper": false,
+    "notes": {
+      "about": "Redaktionelle Karten: helle Karte (Creme) mit dunkler Schrift, DM Serif Display und Montserrat.",
+      "motion": "Weich (Tempo 1): Karten gleiten 40 px hoch und blenden ein, Text 0,15 s später; Akzentlinie in Terracotta zieht sich auf.",
+      "ideas": [
+        "Info-Karte: helle Karte mit Serifenüberschrift und zwei Zeilen Montserrat.",
+        "Fußnote/Quelle: kleine Karte unten links mit Pfeil nach oben."
+      ]
+    }
+  },
+  {
+    "id": "handschrift",
+    "name": "Handschrift",
+    "style": "minimal",
+    "colors": {
+      "panel": "#20150f",
+      "text": "#fffaf0",
+      "muted": "#f3dcb7",
+      "accent2": "#ff8fab",
+      "onPanel": "#f3f6f9",
+      "onAccent": "#20150f",
+      "bg": "#20150f",
+      "accent": "#ffd166"
+    },
+    "fonts": {
+      "heading": "Caveat",
+      "body": "Lora"
+    },
+    "radius": 30,
+    "weight": 700,
+    "motion": {
+      "style": "federnd",
+      "speed": 1,
+      "anims": {
+        "titel.titel": {
+          "reveal": "none",
+          "anim": {
+            "kind": "swing",
+            "delay": 0.1,
+            "dur": 0.9
+          }
+        },
+        "bauchbinde.name": {
+          "anim": {
+            "kind": "swing",
+            "delay": 0.3,
+            "dur": 0.7
+          }
+        },
+        "bauchbinde.zusatz": {
+          "anim": {
+            "kind": "swing",
+            "delay": 0.45,
+            "dur": 0.7
+          }
+        },
+        "zahl.zahl": {
+          "anim": {
+            "kind": "swing",
+            "delay": 0.1,
+            "dur": 0.8
+          }
+        }
+      }
+    },
+    "upper": false,
+    "notes": {
+      "about": "Persönlich: Handschrift (Caveat) in Gelb und Rosa, ohne Flächen, runde Formen.",
+      "motion": "Federnd (Tempo 1): Text wippt leicht auf (Rotation ±2°), Linien werden von Hand gezeichnet (wackelige Kreise, Unterstreichungen); Pfeile zeichnen sich Stück für Stück.",
+      "ideas": [
+        "Kritzel-Kreis mit Beschriftung und Pfeil: Linie zeichnet sich mit leichtem Zittern.",
+        "Sprechblase aus Handschrift: runde Fläche, Text springt Wort für Wort auf."
+      ]
+    }
+  },
+  {
+    "id": "pastell",
+    "name": "Pastell",
+    "style": "karte",
+    "colors": {
+      "panel": "#fdf6ff",
+      "text": "#ffffff",
+      "muted": "#e5defa",
+      "accent2": "#5fdcb5",
+      "onPanel": "#2a2d43",
+      "onAccent": "#ffffff",
+      "bg": "#2a2d43",
+      "accent": "#9b7bff"
+    },
+    "fonts": {
+      "heading": "Montserrat",
+      "body": "Lora"
+    },
+    "radius": 40,
+    "weight": 700,
+    "motion": {
+      "style": "federnd",
+      "speed": 0.95,
+      "anims": {
+        "bauchbinde.panel": {
+          "anim": {
+            "kind": "scale",
+            "delay": 0.1,
+            "dur": 0.6
+          }
+        },
+        "bauchbinde.name": {
+          "anim": {
+            "kind": "scale",
+            "delay": 0.3,
+            "dur": 0.6
+          }
+        },
+        "bauchbinde.zusatz": {
+          "anim": {
+            "kind": "scale",
+            "delay": 0.4,
+            "dur": 0.6
+          }
+        },
+        "titel.untertitel": {
+          "anim": {
+            "kind": "scale",
+            "delay": 0.55,
+            "dur": 0.6
+          }
+        },
+        "zahl.zahl": {
+          "anim": {
+            "kind": "scale",
+            "delay": 0.1,
+            "dur": 0.7
+          }
+        }
+      }
+    },
+    "upper": false,
+    "notes": {
+      "about": "Freundlich: helle Pastellkarten mit sehr großer Rundung (40), Montserrat und Lora.",
+      "motion": "Federnd und sanft (Tempo 0,95): Karten poppen mit weichem Überschwingen auf, Zahlen blenden ein; Farben Lila und Mint abwechseln.",
+      "ideas": [
+        "Tipp-Karte: Pastellkarte mit Icon-Kreis, Überschrift und einer Zeile.",
+        "Schritt-Anzeige: drei Kreise, die nacheinander aufpoppen und sich mit Linien verbinden."
+      ]
+    }
   }
- },
- {
-  "id": "zeitung",
-  "name": "Zeitung",
-  "style": "linie",
-  "colors": {
-   "panel": "#14110f",
-   "text": "#faf6ee",
-   "muted": "#d8cfbd",
-   "accent2": "#f2c14e",
-   "onPanel": "#f3f6f9",
-   "onAccent": "#14110f",
-   "bg": "#14110f",
-   "accent": "#d1344a"
-  },
-  "fonts": {
-   "heading": "Playfair Display",
-   "body": "Inter"
-  },
-  "radius": 2,
-  "weight": 800,
-  "motion": {
-   "style": "weich",
-   "speed": 0.9
-  },
-  "upper": false,
-  "notes": {
-   "about": "Redaktionell: Serifenüberschriften (Playfair), keine Flächen, nur Text mit Unterstreichung.",
-   "motion": "Weiche, langsame Einblendungen (Tempo 0,9), Wörter steigen einzeln aus einer Linie auf; Unterstreichung zieht sich auf; keine Federn, keine Sprünge.",
-   "ideas": [
-    "Zitat: große Serifenzeile mit roter Linie davor, Quelle klein darunter.",
-    "Schlagzeilen-Einblendung: Wort für Wort aufsteigen, danach Linie."
-   ]
-  }
- },
- {
-  "id": "neon",
-  "name": "Neon Nacht",
-  "style": "karte",
-  "colors": {
-   "panel": "#170f3a",
-   "text": "#f3f6f9",
-   "muted": "#b9a8ff",
-   "accent2": "#ff3df2",
-   "onPanel": "#f3f6f9",
-   "onAccent": "#0b0720",
-   "bg": "#0b0720",
-   "accent": "#00e5ff"
-  },
-  "fonts": {
-   "heading": "Space Grotesk",
-   "body": "Space Grotesk"
-  },
-  "radius": 14,
-  "weight": 700,
-  "motion": {
-   "style": "federnd",
-   "speed": 1.1
-  },
-  "upper": false,
-  "notes": {
-   "about": "Nachts, Technik: dunkle Karten mit Neon-Rand in Cyan und Magenta, Space Grotesk.",
-   "motion": "Federnd (Tempo 1,1): Karten poppen auf, Ränder leuchten (Schatten in Randfarbe), Zahlen zählen schnell; Glühen nur auf Akzenten.",
-   "ideas": [
-    "HUD-Rahmen um einen Bildteil: vier Ecken ziehen sich auf, Label oben links.",
-    "Zähler mit Leuchtspur: Zahl in Cyan, dünne Magenta-Linie wächst darunter."
-   ]
-  }
- },
- {
-  "id": "mango",
-  "name": "Mango",
-  "style": "kasten",
-  "colors": {
-   "panel": "#1b1405",
-   "text": "#fff8e6",
-   "muted": "#c3cfdd",
-   "accent2": "#ff5d73",
-   "onPanel": "#f3f6f9",
-   "onAccent": "#1b1405",
-   "bg": "#1b1405",
-   "accent": "#ffb100"
-  },
-  "fonts": {
-   "heading": "Montserrat",
-   "body": "Montserrat"
-  },
-  "radius": 0,
-  "weight": 800,
-  "motion": {
-   "style": "schnell",
-   "speed": 1.15
-  },
-  "upper": false,
-  "notes": {
-   "about": "Laut und fröhlich: kräftige Kästen in Gelb-Orange, Montserrat, keine Rundung.",
-   "motion": "Schnell (Tempo 1,15): Kästen schieben von der Seite herein, Text kommt 0,1 s später; harte Kanten, wenig Weichheit; Ausgang schnell zur Seite.",
-   "ideas": [
-    "Sticker: schräg gedrehter Kasten (−4°) mit kurzem Text, poppt auf.",
-    "Preis-/Zahl-Badge: Kasten in Hauptfarbe, Zahl in dunkel, wippt kurz."
-   ]
-  }
- },
- {
-  "id": "terminal",
-  "name": "Terminal",
-  "style": "karte",
-  "colors": {
-   "panel": "#0b2415",
-   "text": "#c9ffd8",
-   "muted": "#6fcf97",
-   "accent2": "#ffd84a",
-   "onPanel": "#c9ffd8",
-   "onAccent": "#06140b",
-   "bg": "#06140b",
-   "accent": "#39ff88"
-  },
-  "fonts": {
-   "heading": "JetBrains Mono",
-   "body": "JetBrains Mono"
-  },
-  "radius": 4,
-  "weight": 700,
-  "motion": {
-   "style": "linear",
-   "speed": 1.2
-  },
-  "upper": false,
-  "notes": {
-   "about": "Hacker-Look: grüne Schrift auf fast schwarzem Grün, JetBrains Mono, eckige Karten.",
-   "motion": "Linear und schnell (Tempo 1,2): Text tippt Zeichen für Zeichen, Cursor-Block blinkt; harte Schnitte statt Weichzeichnen.",
-   "ideas": [
-    "Terminal-Zeile: '$ befehl' tippt sich, danach Ausgabe-Zeilen nacheinander.",
-    "Fortschrittsbalken aus Blockzeichen, der sich füllt."
-   ]
-  }
- },
- {
-  "id": "kino",
-  "name": "Kino",
-  "style": "linie",
-  "colors": {
-   "panel": "#000000",
-   "text": "#f2f2f2",
-   "muted": "#bdbdbd",
-   "accent2": "#f2f2f2",
-   "onPanel": "#f3f6f9",
-   "onAccent": "#000000",
-   "bg": "#000000",
-   "accent": "#d4af37"
-  },
-  "fonts": {
-   "heading": "Bebas Neue",
-   "body": "Oswald"
-  },
-  "radius": 0,
-  "weight": 400,
-  "motion": {
-   "style": "weich",
-   "speed": 0.75
-  },
-  "upper": true,
-  "notes": {
-   "about": "Filmisch: Großbuchstaben (Bebas Neue / Oswald), Gold auf Schwarz, nur Linien.",
-   "motion": "Sehr ruhig (Tempo 0,75): lange Einblendungen (0,9–1,2 s), Buchstabenabstand wächst leicht beim Einblenden, Goldlinie zieht von der Mitte nach außen; kein Poppen.",
-   "ideas": [
-    "Abspann-/Titelkarte: Name groß, Rolle klein darunter, Goldlinie dazwischen.",
-    "Letterbox-Balken, die für einen Titel ein- und wieder ausfahren."
-   ]
-  }
- },
- {
-  "id": "sport",
-  "name": "Sport",
-  "style": "kasten",
-  "colors": {
-   "panel": "#101114",
-   "text": "#ffffff",
-   "muted": "#d6d8de",
-   "accent2": "#ffd60a",
-   "onPanel": "#f3f6f9",
-   "onAccent": "#ffffff",
-   "bg": "#101114",
-   "accent": "#e63946"
-  },
-  "fonts": {
-   "heading": "Oswald",
-   "body": "Oswald"
-  },
-  "radius": 0,
-  "weight": 700,
-  "motion": {
-   "style": "schnell",
-   "speed": 1.4
-  },
-  "upper": true,
-  "notes": {
-   "about": "Energie: rote Kästen, Großbuchstaben Oswald, harte Kanten.",
-   "motion": "Sehr schnell (Tempo 1,4): Kästen schlagen von der Seite ein, leichte Überschwinger, Zahlen zählen in 0,6 s; kurze Verweildauer (2–3 s).",
-   "ideas": [
-    "Score-/Statistik-Leiste: roter Kasten mit Name links, Zahl rechts, schlägt von links ein.",
-    "Highlight-Streifen: diagonaler Balken wischt über das Bild, Text darin."
-   ]
-  }
- },
- {
-  "id": "magazin",
-  "name": "Magazin",
-  "style": "karte",
-  "colors": {
-   "panel": "#f6f1ea",
-   "text": "#fbf7f0",
-   "muted": "#e3d9ca",
-   "accent2": "#2f6f73",
-   "onPanel": "#2a211c",
-   "onAccent": "#ffffff",
-   "bg": "#1f1a17",
-   "accent": "#b5542f"
-  },
-  "fonts": {
-   "heading": "DM Serif Display",
-   "body": "Montserrat"
-  },
-  "radius": 10,
-  "weight": 400,
-  "motion": {
-   "style": "weich",
-   "speed": 1
-  },
-  "upper": false,
-  "notes": {
-   "about": "Redaktionelle Karten: helle Karte (Creme) mit dunkler Schrift, DM Serif Display und Montserrat.",
-   "motion": "Weich (Tempo 1): Karten gleiten 40 px hoch und blenden ein, Text 0,15 s später; Akzentlinie in Terracotta zieht sich auf.",
-   "ideas": [
-    "Info-Karte: helle Karte mit Serifenüberschrift und zwei Zeilen Montserrat.",
-    "Fußnote/Quelle: kleine Karte unten links mit Pfeil nach oben."
-   ]
-  }
- },
- {
-  "id": "handschrift",
-  "name": "Handschrift",
-  "style": "minimal",
-  "colors": {
-   "panel": "#20150f",
-   "text": "#fffaf0",
-   "muted": "#f3dcb7",
-   "accent2": "#ff8fab",
-   "onPanel": "#f3f6f9",
-   "onAccent": "#20150f",
-   "bg": "#20150f",
-   "accent": "#ffd166"
-  },
-  "fonts": {
-   "heading": "Caveat",
-   "body": "Lora"
-  },
-  "radius": 30,
-  "weight": 700,
-  "motion": {
-   "style": "federnd",
-   "speed": 1
-  },
-  "upper": false,
-  "notes": {
-   "about": "Persönlich: Handschrift (Caveat) in Gelb und Rosa, ohne Flächen, runde Formen.",
-   "motion": "Federnd (Tempo 1): Text wippt leicht auf (Rotation ±2°), Linien werden von Hand gezeichnet (wackelige Kreise, Unterstreichungen); Pfeile zeichnen sich Stück für Stück.",
-   "ideas": [
-    "Kritzel-Kreis mit Beschriftung und Pfeil: Linie zeichnet sich mit leichtem Zittern.",
-    "Sprechblase aus Handschrift: runde Fläche, Text springt Wort für Wort auf."
-   ]
-  }
- },
- {
-  "id": "pastell",
-  "name": "Pastell",
-  "style": "karte",
-  "colors": {
-   "panel": "#fdf6ff",
-   "text": "#ffffff",
-   "muted": "#e5defa",
-   "accent2": "#5fdcb5",
-   "onPanel": "#2a2d43",
-   "onAccent": "#ffffff",
-   "bg": "#2a2d43",
-   "accent": "#9b7bff"
-  },
-  "fonts": {
-   "heading": "Montserrat",
-   "body": "Lora"
-  },
-  "radius": 40,
-  "weight": 700,
-  "motion": {
-   "style": "federnd",
-   "speed": 0.95
-  },
-  "upper": false,
-  "notes": {
-   "about": "Freundlich: helle Pastellkarten mit sehr großer Rundung (40), Montserrat und Lora.",
-   "motion": "Federnd und sanft (Tempo 0,95): Karten poppen mit weichem Überschwingen auf, Zahlen blenden ein; Farben Lila und Mint abwechseln.",
-   "ideas": [
-    "Tipp-Karte: Pastellkarte mit Icon-Kreis, Überschrift und einer Zeile.",
-    "Schritt-Anzeige: drei Kreise, die nacheinander aufpoppen und sich mit Linien verbinden."
-   ]
-  }
- }
 ]

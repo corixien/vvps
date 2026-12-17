@@ -43,10 +43,10 @@ describe("video design", () => {
     expect(() => core().draw(ctx, 2, KINDS[0]!.params, { width: 1080, height: 1920, duration: 5, portrait: true }, "bauchbinde", design)).not.toThrow();
   });
 
-  it("gives every design ten distinct names and ids", () => {
-    expect(PRESETS).toHaveLength(10);
-    expect(new Set(PRESETS.map((d) => d.id)).size).toBe(10);
-    expect(new Set(PRESETS.map((d) => d.name)).size).toBe(10);
+  it("gives every design eleven distinct names and ids", () => {
+    expect(PRESETS).toHaveLength(11);
+    expect(new Set(PRESETS.map((d) => d.id)).size).toBe(11);
+    expect(new Set(PRESETS.map((d) => d.name)).size).toBe(11);
   });
 
   it("keeps the layout of the graphics measurable", () => {
