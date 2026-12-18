@@ -69,6 +69,8 @@ export type TrackSize = "s" | "m" | "l";
 export const TRACK_HEIGHTS: Record<TrackSize, [number, number]> = { s: [46, 34], m: [70, 52], l: [108, 84] };
 
 export const SNAP_PX = 8;
+/** Clips and captions this far (pixels) beyond the view stay drawn, so fast scrolling shows no gaps. */
+const CULL = 700;
 
 /** A colour for a group id, the same one every time. */
 const groupColor = (id: string) => {
@@ -135,7 +137,12 @@ export function Timeline(p: Props) {
   }, [heightDrag]);
   const [headWidth, setHeadWidth] = useState(() => Math.min(360, Math.max(96, Number(localStorage.getItem("headWidth")) || 164)));
   const length = projectLength(project);
-  const viewLeft = scroll * zoom;
+  /** While the wheel scrolls, the view moves at once and the rest of the screen follows a moment later. */
+  const liveScroll = useRef<number | null>(null);
+  const commitTimer = useRef<number | null>(null);
+  const latest = useRef({ zoom, scroll, length, fps });
+  latest.current = { zoom, scroll: liveScroll.current ?? scroll, length, fps };
+  const viewLeft = (liveScroll.current ?? scroll) * zoom;
   const names = new Map(project.media.map((m) => [m.id, m]));
 
   useLayoutEffect(() => {
@@ -335,13 +342,31 @@ export function Timeline(p: Props) {
       const sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
       if (sideways || body.scrollHeight <= body.clientHeight) {
         e.preventDefault();
+        const now = latest.current;
         const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-        setView(zoom, Math.max(0, Math.min(length / fps + 2, scroll + delta / zoom)));
+        const next = Math.max(0, Math.min(now.length / now.fps + 2, now.scroll + delta / now.zoom));
+        liveScroll.current = next;
+        // Move the picture right away, without drawing every clip again for each turn of the wheel.
+        for (const shiftEl of el.querySelectorAll<HTMLElement>(".ruler > .shift, .lanes > .shift")) shiftEl.style.transform = `translateX(${-next * now.zoom}px)`;
+        // The rest (ruler marks, clips that come into view, the zoom bar) follows at most every 90 ms.
+        commitTimer.current ??= window.setTimeout(() => {
+          commitTimer.current = null;
+          const target = liveScroll.current;
+          if (target === null) return;
+          setView(latest.current.zoom, target);
+          liveScroll.current = null;
+        }, 90);
       }
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
   }, [zoom, scroll, setView, length, fps, p.stepTrackSize]);
+  useEffect(
+    () => () => {
+      if (commitTimer.current !== null) window.clearTimeout(commitTimer.current);
+    },
+    [],
+  );
 
   // While playing, the view follows the playhead.
   useEffect(() => {
@@ -362,7 +387,8 @@ export function Timeline(p: Props) {
   // Ruler steps that stay readable at any zoom.
   const step = [1 / fps, 5 / fps, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600].find((s) => s * zoom >= 70) ?? 1800;
   const ticks: number[] = [];
-  for (let i = Math.floor(scroll / step); i * step <= scroll + width / zoom; i++) ticks.push(i * step);
+  // Some more than the view shows, so the ruler is not bare for a moment while the wheel scrolls fast.
+  for (let i = Math.max(0, Math.floor((scroll - width / zoom / 2) / step)); i * step <= scroll + (width / zoom) * 1.5; i++) ticks.push(i * step);
   const tickLabel = (s: number) => {
     const code = timecode(Math.round(s * fps), fps);
     // Below a second the frames are needed, or neighbouring marks read the same.
@@ -664,7 +690,7 @@ export function Timeline(p: Props) {
       return (
         <div className="lane captions" style={style} key="captions" onPointerDown={laneDown}>
           {captions
-            .filter((c) => c.to * zoom > viewLeft - 50 && c.from * zoom < viewLeft + width + 50)
+            .filter((c) => c.to * zoom > viewLeft - CULL && c.from * zoom < viewLeft + width + CULL)
             .map((c, i) => (
               <div
                 key={`${c.id}-${i}`}
@@ -724,7 +750,7 @@ export function Timeline(p: Props) {
             if (live?.mode === "fadeOut") shown = { ...clip, fadeOut: live.delta };
             const left = px(start);
             const w = Math.max(2, px(duration));
-            if (!live && !selected.includes(clip.id) && (left + w < viewLeft - 200 || left > viewLeft + width + 200)) return null;
+            if (!live && !selected.includes(clip.id) && (left + w < viewLeft - CULL || left > viewLeft + width + CULL)) return null;
             const media = names.get(clip.media);
             const classes = ["clip", home.kind];
             if (media?.kind === "graphic") classes.push("graphic");

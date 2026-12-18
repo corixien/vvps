@@ -35,6 +35,9 @@ const stripCount = (duration: number) => Math.min(150, Math.max(1, Math.ceil(dur
 const TILE_W = 256;
 const TILE_H = 144;
 
+/** Width in pixels of the steps in which the drawn part of a clip follows the view. */
+const BLOCK = 512;
+
 interface Visible {
   /** Pixels from the clip's left edge that are on screen. */
   from: number;
@@ -240,8 +243,10 @@ export interface ClipViewProps {
 export const ClipView = memo(function ClipView(p: ClipViewProps) {
   const { clip, media, track, width, fps } = p;
   const inner = Math.max(20, p.height - 7);
-  const from = Math.max(0, p.viewLeft - p.left - 100);
-  const to = Math.min(width, p.viewLeft + p.viewWidth - p.left + 100);
+  // Waveform and pictures cover the view in blocks: while scrolling they are only drawn again
+  // when the view crosses a block edge, not for every pixel it moves.
+  const from = Math.max(0, Math.floor((p.viewLeft - p.left - BLOCK / 2) / BLOCK) * BLOCK);
+  const to = Math.min(width, Math.ceil((p.viewLeft + p.viewWidth - p.left + BLOCK / 2) / BLOCK) * BLOCK);
   const visible: Visible = { from, to: Math.max(from, to), width };
   const peaks = usePeaks(media?.hasAudio && media.peaks?.endsWith(PEAK_FILE) ? media.peaks : null);
   const stereo = (peaks?.[0] ?? 1) > 1;
