@@ -1,5 +1,5 @@
 /** Speech to subtitles, their texts and their look. */
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../platform";
 import { useEffect, useState } from "react";
 import { call, fail, run } from "../core";
 import { shownCaptions } from "../engine/captions";

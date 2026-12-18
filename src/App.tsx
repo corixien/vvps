@@ -1,7 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
+import { inBrowser, invoke, listen, onFileDrop, open } from "./platform";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, fail, onError, run, stateApplied } from "./core";
 import { Compositor } from "./engine/compositor";
@@ -64,7 +61,9 @@ export function App() {
   const [theme, setTheme] = useStored<"light" | "dark" | "system">("theme", "system");
   const [showLeft, setShowLeft] = useStored("media", true);
   const [showPanel, setShowPanel] = useStored("clipPanel", true);
-  const [showClaude, setShowClaude] = useStored("claude", true);
+  const [claudeShown, setShowClaude] = useStored("claude", true);
+  // In a browser Claude works in the chat next to it, so the terminal is not shown.
+  const showClaude = claudeShown && !inBrowser;
   const [autoAllow, setAutoAllow] = useStored("autoAllow", false);
   const [claudeWidth, setClaudeWidth] = useStored("claudeWidth", 440);
   const [claudeWide, setClaudeWide] = useStored("claudeWide", false);
@@ -249,6 +248,8 @@ export function App() {
 
     on<ExportPlan>("export-request", async (plan) => {
       setPlaying(false);
+      // A tab in the background is slowed down by the browser, and the export slows down with it.
+      if (inBrowser) setMessage("Während des Exports diesen Tab sichtbar lassen.");
       try {
         await renderVideo(
           current.current!.project,
@@ -265,8 +266,8 @@ export function App() {
     });
 
     offs.push(
-      getCurrentWebview().onDragDropEvent((e) => {
-        if (e.payload.type === "drop" && !startOpen.current) importPaths(e.payload.paths);
+      onFileDrop((e) => {
+        if (e.type === "drop" && !startOpen.current) importPaths(e.paths);
       }),
     );
 
@@ -995,7 +996,7 @@ export function App() {
               "line",
               { label: "Medien, Untertitel, Pausen", checked: showLeft, run: () => setShowLeft(!showLeft) },
               { label: "Clip-Eigenschaften", checked: showPanel, run: () => setShowPanel(!showPanel) },
-              { label: "Claude", checked: showClaude, run: () => setShowClaude(!showClaude) },
+              ...(inBrowser ? [] : [{ label: "Claude", checked: showClaude, run: () => setShowClaude(!showClaude) }]),
               "line",
               { label: "Ganze Timeline zeigen", keys: k("zoomFit"), run: fit },
               { label: "Magnet (Einrasten)", keys: k("snap"), checked: snapOn, run: () => setSnapOn(!snapOn) },
@@ -1003,8 +1004,7 @@ export function App() {
               ...([["s", "Klein"], ["m", "Mittel"], ["l", "Groß"]] as const).map(([size, label]) => ({ label, checked: trackSize === size, run: () => setTrackSize(size) })),
               "line",
               { label: "Tastenkürzel …", keys: k("shortcuts"), run: () => setDialog("shortcuts") },
-              "line",
-              { label: "Claude schneidet ohne Nachfrage (startet neu)", checked: autoAllow, run: () => setAutoAllow(!autoAllow) },
+              ...(inBrowser ? [] : (["line", { label: "Claude schneidet ohne Nachfrage (startet neu)", checked: autoAllow, run: () => setAutoAllow(!autoAllow) }] as const)),
             ]}
           />
         </nav>
@@ -1031,8 +1031,8 @@ export function App() {
         </div>
         {busy && (
           <span className="job" role="status">
-            <progress max={1} value={exporting.state === "mixing" ? undefined : exporting.progress} />
-            <span>{exporting.state === "mixing" ? "Wird fertig gemischt" : `Export ${Math.round(exporting.progress * 100)} %`}</span>
+            <progress max={1} value={exporting.state === "mixing" && exporting.progress === 0 ? undefined : exporting.progress} />
+            <span>{exporting.state === "mixing" ? `Ton und Bild werden zusammengesetzt${exporting.progress > 0 ? ` ${Math.round(exporting.progress * 100)} %` : ""}` : `Export ${Math.round(exporting.progress * 100)} %`}</span>
             {exporting.state === "rendering" && (
               <button type="button" className="bare" aria-label="Export abbrechen" data-tip="Export abbrechen" onClick={() => void call("export_cancel")}>
                 <Close size={12} />
@@ -1202,7 +1202,7 @@ export function App() {
             setClaudeWidth(Math.max(300, Math.min(innerWidth * 0.62, from - dx)));
           });
         }} />
-        <Terminal
+        {!inBrowser && <Terminal
           key={state.file}
           autoAllow={autoAllow}
           last={claudeLast}
@@ -1221,7 +1221,7 @@ export function App() {
             return said.length ? `Bezogen auf ${said.join(", ")}:` : "";
           }}
           still={async () => ({ image: await renderStill(current.current!.project, frameRef.current / fps, 1280), at: timecode(frameRef.current, fps) })}
-        />
+        />}
       </aside>
 
       {message && (

@@ -1,5 +1,5 @@
 /** Loads graphics (titles, diagrams …) into workers and asks them for frames. */
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../platform";
 import type { Media } from "../types";
 import type { Design } from "./design";
 import core from "./designCore.js?raw";

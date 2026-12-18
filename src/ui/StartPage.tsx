@@ -1,7 +1,5 @@
 /** New and recent projects, or a description from which Claude builds one. */
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
+import { convertFileSrc, inBrowser, invoke, onFileDrop, open } from "../platform";
 import { useEffect, useState } from "react";
 import { call, fail } from "../core";
 import type { Recent } from "../types";
@@ -28,8 +26,8 @@ export function StartPage({ current, close }: { current: string; close: () => vo
 
   const add = (paths: string[]) => setFiles((now) => [...new Set([...now, ...paths])]);
   useEffect(() => {
-    const off = getCurrentWebview().onDragDropEvent((e) => {
-      if (e.payload.type === "drop") add(e.payload.paths);
+    const off = onFileDrop((e) => {
+      if (e.type === "drop") add(e.paths);
     });
     return () => void off.then((f) => f());
   }, []);
@@ -70,7 +68,8 @@ export function StartPage({ current, close }: { current: string; close: () => vo
           </button>
         </header>
 
-        <form
+        {inBrowser && <p className="hint">Das Video beschreibst du im Chat neben dem Editor: Claude schneidet hier mit.</p>}
+        {!inBrowser && <form
           className="brief"
           onSubmit={(e) => {
             e.preventDefault();
@@ -111,7 +110,7 @@ export function StartPage({ current, close }: { current: string; close: () => vo
               {working ? "Wird angelegt …" : "Los geht’s"}
             </button>
           </div>
-        </form>
+        </form>}
 
         <div className="row">
           <button type="button" onClick={() => void newEmpty()}>Leeres Projekt</button>

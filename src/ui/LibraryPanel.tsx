@@ -1,5 +1,5 @@
 /** Sounds and music: search, listen, rate, drag onto the timeline. */
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc } from "../platform";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call } from "../core";
 import type { Job, LibraryItem, LibraryStatus, OnlineSound } from "../types";

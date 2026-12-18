@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 use crate::commands::TRANSITIONS;
 use crate::editor::{self, editor, lock};
@@ -13,7 +13,7 @@ use crate::export::Options;
 use crate::mcp::Content;
 use crate::media::{self, ImportMode};
 use crate::model::{Media, MediaKind};
-use crate::{captions, describe, graphics};
+use crate::{captions, describe, graphics, web};
 
 fn list_graphics(app: &AppHandle) -> Vec<String> {
     let media: Vec<Media> = lock(&editor(app).store).project.media.clone();
@@ -148,6 +148,34 @@ fn voice_track(app: &AppHandle, args: &Value) -> Result<String, String> {
     }
 }
 
+/// The instructions of the open project: for a Claude that does not run inside the project folder
+/// and so does not read its CLAUDE.md and skills by itself.
+fn guide(app: &AppHandle, name: Option<&str>) -> Result<String, String> {
+    let dir = lock(&editor(app).store).dir.clone();
+    let skills = dir.join(".claude").join("skills");
+    let read = |path: std::path::PathBuf| std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()));
+    match name {
+        Some("CLAUDE") => read(dir.join("CLAUDE.md")),
+        Some(n) if !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') => read(skills.join(n).join("SKILL.md")),
+        Some(_) => Err("name: nur Buchstaben, Ziffern und -".into()),
+        None => {
+            let mut text = read(dir.join("CLAUDE.md")).unwrap_or_default();
+            text.push_str("\n\nSkills des Projekts (mit read_guide und name lesen, bevor du die Art Arbeit beginnst):\n");
+            let mut names: Vec<String> = std::fs::read_dir(&skills).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+            names.sort();
+            for n in names {
+                let description = std::fs::read_to_string(skills.join(&n).join("SKILL.md"))
+                    .ok()
+                    .and_then(|t| t.lines().find_map(|l| l.strip_prefix("description:").map(|d| d.trim().to_string())))
+                    .unwrap_or_default();
+                text.push_str(&format!("- {n}: {description}\n"));
+            }
+            text.push_str("- CLAUDE: die Projektanleitung oben\n");
+            Ok(text)
+        }
+    }
+}
+
 pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, String> {
     let text = |t: String| Ok(vec![Content::Text(t)]);
     let times = || -> Result<Vec<f64>, String> {
@@ -163,10 +191,10 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
     let steps = || args["steps"].as_u64().unwrap_or(1).clamp(1, 200) as u32;
     // Lets the window highlight what changes now.
     let start = || {
-        let _ = app.emit("claude-start", ());
+        web::emit(app, "claude-start", ());
     };
     let did = |said: String| {
-        let _ = app.emit("claude-did", vec![said.clone()]);
+        web::emit(app, "claude-did", vec![said.clone()]);
         text(said)
     };
     let editor_state = editor(app);
@@ -179,6 +207,7 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             if let Some(hint) = hint {
                 state["design_geaendert"] = json!(hint);
             }
+            state["oberflaeche"] = json!(web::surface(app));
             let ui = lock(&editor_state.ui);
             state["playhead"] = json!(ui.playhead);
             state["selected"] = json!(ui.selected);
@@ -195,7 +224,7 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             let said = editor::run(app, commands)?;
             // Claude gets the ids, the person reads what happened in words.
             let words = lock(&editor_state.store).history().0.last().map(|label| label.to_string());
-            let _ = app.emit("claude-did", words.map_or_else(|| said.clone(), |w| vec![w]));
+            web::emit(app, "claude-did", words.map_or_else(|| said.clone(), |w| vec![w]));
             text(said.join("\n"))
         }
         "import_media" => {
@@ -239,7 +268,7 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
         ),
         "seek" => {
             let time = number("time").ok_or("time: Sekunden")?.max(0.0);
-            app.emit("seek", time).map_err(|e| e.to_string())?;
+            web::emit(app, "seek", time);
             text(format!("Abspielposition bei {time:.2}s"))
         }
         "transcribe" => {
@@ -258,7 +287,7 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             let track = voice_track(app, &args)?;
             let found = editor::find_pauses(app, &track, number("min").unwrap_or(0.6), number("pad").unwrap_or(0.12), number("threshold"))?;
             // The human sees the same marks and can take them over or not.
-            let _ = app.emit("pauses", json!({ "track": track, "ranges": found }));
+            web::emit(app, "pauses", json!({ "track": track, "ranges": found }));
             let list: Vec<String> = found.iter().map(|r| format!("{:.2}-{:.2}", r.from, r.to)).collect();
             text(format!(
                 "{} Pausen auf {track}: {}\nSchneiden: edit mit cut_range je Pause, von der letzten zur ersten.",
@@ -371,7 +400,7 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             };
             start();
             let beats = editor::detect_beats(app, &media)?;
-            let _ = app.emit("claude-did", vec!["Takt erkannt".to_string()]);
+            web::emit(app, "claude-did", vec!["Takt erkannt".to_string()]);
             let fps = project.timeline.fps;
             let mut said = format!("{} BPM (ein Schlag alle {:.3}s), erster Schlag bei {:.3}s der Quelle.", beats.bpm, 60.0 / beats.bpm, beats.first);
             for clip in clips().filter(|c| c.media == media) {
@@ -388,6 +417,41 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             let name = editor::import_lut(app, &Path::new(string("path")?).display().to_string())?;
             text(format!("Look liegt im Projekt: {name}. Als file-Wert am Effekt lut verwenden."))
         }
+        "ui_url" => {
+            let (port, token) = editor_state.web.get().ok_or("Die Adresse für Browser ist nicht gestartet")?;
+            text(format!(
+                "http://127.0.0.1:{port}/#t={token}\nIm Browser-Bereich öffnen. Die Seite ist dann das Editorfenster: Vorschau, Timeline, Export und view_frames brauchen sie sichtbar und offen."
+            ))
+        }
+        "list_projects" => {
+            let current = lock(&editor_state.store).dir.display().to_string();
+            let mut lines = vec![format!("Offen: {current}")];
+            for item in editor::recent_list(app).as_array().into_iter().flatten() {
+                lines.push(format!("{} | {}", item["name"].as_str().unwrap_or(""), item["dir"].as_str().unwrap_or("")));
+            }
+            text(lines.join("\n"))
+        }
+        "open_project" => {
+            let wanted = string("project")?;
+            let found = editor::recent_list(app)
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|item| item["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(wanted)))
+                .and_then(|item| item["dir"].as_str().map(String::from));
+            editor::open_project(app, Path::new(found.as_deref().unwrap_or(wanted)))?;
+            let name = lock(&editor_state.store).project.timeline.name.clone();
+            did(format!("Projekt {name} geöffnet"))
+        }
+        "new_project" => {
+            editor::new_project(app, args["name"].as_str().unwrap_or("Neues Video"), "", &[], ImportMode::Keep)?;
+            let (name, dir) = {
+                let store = lock(&editor_state.store);
+                (store.project.timeline.name.clone(), store.dir.display().to_string())
+            };
+            did(format!("Neues Projekt {name} in {dir}"))
+        }
+        "read_guide" => text(guide(app, args["name"].as_str())?),
         other => Err(format!("unbekanntes Werkzeug {other}")),
     }
 }

@@ -27,6 +27,18 @@ pub struct Store {
     undo: Vec<Step>,
     redo: Vec<Step>,
     last_backup: Option<std::time::Instant>,
+    /// Held while the project is open: a second editor cannot take it.
+    claim: Option<std::fs::File>,
+    /// The project file as we wrote it last. Another time stamp means someone else changed it.
+    written: std::cell::Cell<Option<std::time::SystemTime>>,
+}
+
+/// The file whose exclusive hold marks a project folder as open in some editor.
+fn claim_file(dir: &Path) -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+    // FNV-1a: stays the same between versions of the program.
+    let hash = dir.display().to_string().to_lowercase().bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    Some(PathBuf::from(home).join(".vvps").join("locks").join(format!("{hash:016x}.lock")))
 }
 
 /// The project file of a folder, if it has one.
@@ -92,7 +104,7 @@ impl Store {
             }
             None => Project::new(&name),
         };
-        let mut store = Store { dir, file, project, undo: Vec::new(), redo: Vec::new(), last_backup: None };
+        let mut store = Store { dir, file, project, undo: Vec::new(), redo: Vec::new(), last_backup: None, claim: None, written: std::cell::Cell::new(None) };
         if source.is_some() {
             store.backup();
         }
@@ -103,13 +115,67 @@ impl Store {
         Ok(store)
     }
 
+    /// Takes a project folder for this editor. Two editors writing one project file overwrite
+    /// each other's work, so the second one is refused. The system lets go of the hold if the
+    /// program dies.
+    fn take(dir: &Path) -> Result<Option<std::fs::File>, String> {
+        let Some(path) = claim_file(dir) else { return Ok(None) };
+        if let Some(folder) = path.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(false);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.share_mode(0);
+        }
+        options.open(&path).map(Some).map_err(|_| {
+            "Dieses Projekt ist schon in einem anderen VVPS (Fenster oder Browser-Sitzung) geöffnet. Dort weiterarbeiten oder es zuerst schließen.".to_string()
+        })
+    }
+
+    /// Like `open`, but refuses a project another editor has open.
+    pub fn open_claimed(path: &Path) -> Result<Self, String> {
+        let is_file = path.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION));
+        let dir = if is_file { path.parent().ok_or("ungültiger Pfad")?.to_path_buf() } else { path.to_path_buf() };
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let claim = Self::take(&dir)?;
+        let mut store = Self::open(path)?;
+        store.claim = claim;
+        Ok(store)
+    }
+
+    /// Takes the folder again, after it was renamed.
+    pub fn reclaim(&mut self) -> Result<(), String> {
+        self.claim = Self::take(&self.dir)?;
+        Ok(())
+    }
+
+    /// Lets go of the project, for example before its folder is renamed.
+    pub fn release(&mut self) {
+        self.claim = None;
+    }
+
     pub fn save(&self) -> Result<(), String> {
+        // Somebody else wrote the file since we did: keep their version before replacing it.
+        if let (Some(known), Ok(now)) = (self.written.get(), std::fs::metadata(&self.file).and_then(|m| m.modified())) {
+            if known != now {
+                let folder = self.dir.join(".vvps").join("backups");
+                if std::fs::create_dir_all(&folder).is_ok() {
+                    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                    let _ = std::fs::copy(&self.file, folder.join(format!("von-aussen-{secs}.{EXTENSION}")));
+                }
+            }
+        }
         let mut project = self.project.clone();
         each_path(&mut project, |p| relative(&self.dir, p));
         let text = serde_json::to_string_pretty(&project).map_err(|e| e.to_string())?;
         let tmp = self.file.with_extension("vvps.tmp");
         std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.file).map_err(|e| e.to_string())
+        std::fs::rename(&tmp, &self.file).map_err(|e| e.to_string())?;
+        self.written.set(std::fs::metadata(&self.file).and_then(|m| m.modified()).ok());
+        Ok(())
     }
 
     /// Copies the project file to `.vvps/backups` and drops the oldest copies.
@@ -249,6 +315,32 @@ mod tests {
         assert!(store.project.timeline.markers.is_empty());
         assert!(store.redo().unwrap());
         assert_eq!(store.project.timeline.markers.len(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_second_editor_cannot_take_an_open_project() {
+        let dir = temp("claim");
+        let first = Store::open_claimed(&dir).unwrap();
+        let refused = Store::open_claimed(&dir).err().expect("second claim");
+        assert!(refused.contains("schon in einem anderen"), "{refused}");
+        drop(first);
+        assert!(Store::open_claimed(&dir).is_ok());
+        let _ = std::fs::remove_file(claim_file(&dir).unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_changed_from_outside_is_kept_before_it_is_replaced() {
+        let dir = temp("outside");
+        let mut store = Store::open(&dir).unwrap();
+        store.run(vec![marker(1.0)]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::fs::write(&store.file, "{\"von\":\"aussen\"}").unwrap();
+        store.run(vec![marker(2.0)]).unwrap();
+        let kept: Vec<_> = std::fs::read_dir(dir.join(".vvps").join("backups")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("von-aussen")).collect();
+        assert_eq!(kept.len(), 1);
+        assert!(std::fs::read_to_string(kept[0].path()).unwrap().contains("aussen"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

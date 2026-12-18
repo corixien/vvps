@@ -1,5 +1,5 @@
 /** Live preview: one media element per clip near the playhead, drawn by the compositor. */
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc } from "../platform";
 import { clipEnd, type Clip, type Media, type Project } from "../types";
 import { drawCaption, shownCaptions, wordAt, type Shown } from "./captions";
 import type { Compositor, DrawLayer, Picture, Source } from "./compositor";

@@ -1,5 +1,5 @@
 /** Everything about the selected clip: movement, picture, sound, speed, effects, transition. */
-import { open } from "@tauri-apps/plugin-dialog";
+import { open } from "../platform";
 import { useState, type ReactNode } from "react";
 import { call, run } from "../core";
 import { middles } from "../engine/bounds";

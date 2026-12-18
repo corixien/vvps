@@ -1,5 +1,5 @@
 /** One clip on the timeline: thumbnails, waveform, fades and keyframes. */
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc } from "../platform";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { sourceSpan, valueAt } from "../engine/keyframes";
 import { beatFrames } from "../engine/timeline";

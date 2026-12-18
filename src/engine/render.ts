@@ -2,7 +2,7 @@
  * Frame exact rendering with WebCodecs, for the export and for the stills that
  * Claude looks at. Uses the same compositor as the preview.
  */
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc } from "../platform";
 import {
   ALL_FORMATS,
   CanvasSource,

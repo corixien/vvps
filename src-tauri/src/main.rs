@@ -21,18 +21,27 @@ mod session;
 mod speech;
 mod store;
 mod tools;
+mod web;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, RunEvent};
 
+/// The project that was asked for, by the environment or on the command line: a `.vvps` file or a folder.
+fn asked_project() -> Option<PathBuf> {
+    std::env::var_os("VVPS_PROJECT").map(PathBuf::from).or_else(|| {
+        std::env::args_os()
+            .skip(1)
+            .map(PathBuf::from)
+            .find(|p| p.extension().is_some_and(|e| e == store::EXTENSION) || p.is_dir())
+    })
+}
+
 /// `VVPS_PROJECT` wins, then a file given on the command line, then the project
 /// used last, then a first empty one. The flag says that there was none yet.
 fn start_project(app: &AppHandle) -> Result<(store::Store, bool), String> {
-    let asked = std::env::var_os("VVPS_PROJECT").map(PathBuf::from).or_else(|| {
-        std::env::args_os().nth(1).map(PathBuf::from).filter(|p| p.extension().is_some_and(|e| e == store::EXTENSION))
-    });
+    let asked = asked_project();
     let last = editor::recent(app).first().map(|r| PathBuf::from(&r.dir)).or_else(|| {
         // Before the list of recent projects there was only the last one.
         let file = app.path().app_config_dir().ok()?.join("last.txt");
@@ -40,12 +49,82 @@ fn start_project(app: &AppHandle) -> Result<(store::Store, bool), String> {
     });
     let first = asked.is_none() && last.is_none();
     if let Some(path) = asked.or(last) {
-        match store::Store::open(&path) {
+        match store::Store::open_claimed(&path) {
             Ok(store) => return Ok((store, false)),
+            // Another editor has it: a second one on the same project would overwrite its work.
+            Err(error) if error.contains("schon in einem anderen") => return Err(error),
             Err(error) => eprintln!("{}: {error}", path.display()),
         }
     }
-    Ok((store::Store::open(&editor::projects_root(app)?.join("Mein erstes Projekt"))?, first))
+    Ok((store::Store::open_claimed(&editor::projects_root(app)?.join("Mein erstes Projekt"))?, first))
+}
+
+fn headless() -> bool {
+    std::env::var_os("VVPS_HEADLESS").is_some() || std::env::args_os().any(|a| a == "--headless")
+}
+
+fn home_folder() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?).join(".vvps"))
+}
+
+/// The address for pages in browsers keeps its token and port from start to start, so that
+/// Claude (MCP) and a page can find it again. Returns token and wanted port.
+fn web_settings() -> Result<(String, u16), String> {
+    let wanted = std::env::var("VVPS_WEB_PORT").ok().and_then(|p| p.parse::<u16>().ok());
+    let file = home_folder().map(|h| h.join("web.json"));
+    let saved: Option<serde_json::Value> = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok());
+    let token = match saved.as_ref().and_then(|v| v["token"].as_str()).filter(|t| t.len() >= 32) {
+        Some(token) => token.to_string(),
+        None => {
+            let token = token()?;
+            if let Some(file) = &file {
+                if let Some(folder) = file.parent() {
+                    let _ = std::fs::create_dir_all(folder);
+                }
+                let _ = std::fs::write(file, serde_json::json!({ "token": token, "port": 47800 }).to_string());
+            }
+            token
+        }
+    };
+    let port = wanted.or_else(|| saved.as_ref().and_then(|v| v["port"].as_u64()).map(|p| p as u16)).unwrap_or(47800);
+    Ok((token, port))
+}
+
+/// Tells Claude and the skill where the running editor can be reached. Only the editor that got
+/// the usual port writes it, so that test instances do not take its place.
+fn announce(port: u16, token: &str, headless: bool) {
+    let Some(file) = home_folder().map(|h| h.join("server.json")) else { return };
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    let info = serde_json::json!({
+        "pid": std::process::id(),
+        "port": port,
+        "token": token,
+        "url": format!("http://127.0.0.1:{port}/#t={token}"),
+        "mcp": format!("http://127.0.0.1:{port}/mcp"),
+        "exe": exe,
+        "headless": headless,
+    });
+    let _ = std::fs::write(file, info.to_string());
+}
+
+fn forget_announcement() {
+    let Some(file) = home_folder().map(|h| h.join("server.json")) else { return };
+    let mine = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .is_some_and(|v| v["pid"].as_u64() == Some(std::process::id() as u64));
+    if mine {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+fn say_and_quit(app: &AppHandle, message: &str, headless: bool) -> ! {
+    eprintln!("{message}");
+    if !headless {
+        use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+        app.dialog().message(message).kind(MessageDialogKind::Error).title("VVPS").blocking_show();
+    }
+    std::process::exit(1)
 }
 
 fn token() -> Result<String, String> {
@@ -60,14 +139,25 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let handle = app.handle().clone();
-            let (store, first) = start_project(&handle)?;
+            let without_window = headless();
+            let (store, first) = match start_project(&handle) {
+                Ok(started) => started,
+                Err(error) => say_and_quit(&handle, &error, without_window),
+            };
             let token = token()?;
             let caller = handle.clone();
-            let port = mcp::serve(
-                token.clone(),
-                Arc::new(move |name, args| tools::call(&caller, name, args)),
-            )?;
-            app.manage(editor::Editor::new(store, port, token));
+            let handler: mcp::Handler = Arc::new(move |name, args| tools::call(&caller, name, args));
+            // For the Claude that runs in the window: its own address, new at every start.
+            let port = mcp::serve(token.clone(), handler.clone())?;
+            app.manage(editor::Editor::new(store, port, token, without_window));
+            // For pages in browsers and for a Claude outside: the same address every time.
+            let (web_token, web_port) = web_settings()?;
+            let served = web::serve(handle.clone(), web_token.clone(), web_port, handler)?;
+            let _ = editor::editor(&handle).web.set((served, web_token.clone()));
+            if served == web_port && web_port != 0 {
+                announce(served, &web_token, without_window);
+            }
+            editor::watch_export(handle.clone());
             editor::editor(&handle).first_run.store(first, std::sync::atomic::Ordering::SeqCst);
             editor::activate(&handle)?;
             // Keeps the Claude conversation tied to the project while it runs.
@@ -78,6 +168,14 @@ fn main() {
                     editor::follow_session(&watcher);
                 }
             });
+            // Without a window the editor is a page in a browser (see the skill vvps).
+            if !without_window {
+                tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
+                    .title("Visual Video Production Suite")
+                    .inner_size(1280.0, 820.0)
+                    .min_inner_size(900.0, 600.0)
+                    .build()?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -136,6 +234,7 @@ fn main() {
                 // Ends the Claude process together with the window.
                 *editor::lock(&editor::editor(app).terminal) = None;
                 editor::follow_session(app);
+                forget_announcement();
             }
         });
 }

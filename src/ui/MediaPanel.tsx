@@ -1,6 +1,5 @@
 /** The media of the project: drag or double click puts them on the timeline. */
-import { convertFileSrc } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { convertFileSrc, open } from "../platform";
 import { call } from "../core";
 import type { Media } from "../types";
 import { contextMenu } from "./Popups";

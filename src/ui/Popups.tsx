@@ -2,7 +2,7 @@
  * Everything that pops up: questions, right click menus and tooltips, all in the
  * app's own look. The webview's grey menus and tooltips are never used.
  */
-import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { readText, writeText } from "../platform";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { fail } from "../core";
 import { Floating, MenuList, type Item } from "./Menu";

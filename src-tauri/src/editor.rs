@@ -9,12 +9,13 @@ use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use crate::commands::{apply, Command};
 use crate::export::{self, Options, Plan};
 use crate::model::{Caption, Media, MediaKind, Project, TrackKind};
 use crate::store::{Store, EXTENSION};
+use crate::web::{self, Hub};
 use crate::{audio, captions, graphics, media, project, pty, session, speech};
 
 #[derive(Default)]
@@ -74,6 +75,18 @@ pub struct Editor {
     pub first_run: AtomicBool,
     pub port: u16,
     pub token: String,
+    /// Pages in browsers get their news from here.
+    pub hub: Hub,
+    /// The Tauri window has loaded the page.
+    pub window_ready: AtomicBool,
+    /// Started without a window: the editor is a page in a browser.
+    pub headless: bool,
+    /// Who draws the picture of the running export: "window" or a page's id.
+    pub export_renderer: Mutex<Option<String>>,
+    /// The last sign of life of whoever draws it.
+    export_activity: Mutex<std::time::Instant>,
+    /// Port and token of the address for pages in browsers.
+    pub web: std::sync::OnceLock<(u16, String)>,
 }
 
 /// A panic in one request must not take the whole editor down.
@@ -86,7 +99,7 @@ pub fn editor(app: &AppHandle) -> tauri::State<'_, Editor> {
 }
 
 impl Editor {
-    pub fn new(store: Store, port: u16, token: String) -> Self {
+    pub fn new(store: Store, port: u16, token: String, headless: bool) -> Self {
         Editor {
             store: Mutex::new(store),
             ui: Mutex::default(),
@@ -103,6 +116,12 @@ impl Editor {
             first_run: AtomicBool::new(false),
             port,
             token,
+            hub: Hub::default(),
+            window_ready: AtomicBool::new(false),
+            headless,
+            export_renderer: Mutex::default(),
+            export_activity: Mutex::new(std::time::Instant::now()),
+            web: std::sync::OnceLock::new(),
         }
     }
 }
@@ -154,7 +173,7 @@ pub fn snapshot(app: &AppHandle) -> Value {
 /// Tells the window that the project changed.
 pub fn publish(app: &AppHandle) {
     process_audio(app);
-    let _ = app.emit("state", snapshot(app));
+    web::emit(app, "state", snapshot(app));
 }
 
 /// Writes the processed sound that is still missing, in the background.
@@ -183,7 +202,7 @@ fn process_audio(app: &AppHandle) {
                 }
                 // Kept in the set, so a broken filter is not retried forever.
                 Err(error) => {
-                    let _ = app.emit("problem", format!("Ton-Effekt: {error}"));
+                    web::emit(&app, "problem", format!("Ton-Effekt: {error}"));
                 }
             }
         });
@@ -327,7 +346,7 @@ pub fn open_project(app: &AppHandle, path: &Path) -> Result<(), String> {
         }
     }
     busy(&editor)?;
-    let next = Store::open(path)?;
+    let next = Store::open_claimed(path)?;
     stop_terminal(app);
     *lock(&editor.store) = next;
     *lock(&editor.ui) = Ui::default();
@@ -554,6 +573,8 @@ pub fn rename(app: &AppHandle, wanted: &str) -> Result<(), String> {
     }
     let restart = lock(&editor.terminal).is_some();
     stop_terminal(app);
+    // The hold on the project would keep Windows from renaming the folder.
+    lock(&editor.store).release();
     if rename_folder {
         // Claude and ffmpeg need a moment to let go of the folder.
         let mut tries = 0;
@@ -561,8 +582,9 @@ pub fn rename(app: &AppHandle, wanted: &str) -> Result<(), String> {
             tries += 1;
             if tries > 20 {
                 if restart {
-                    let _ = app.emit("restart-terminal", ());
+                    let _ = tauri::Emitter::emit(app, "restart-terminal", ());
                 }
+                let _ = lock(&editor.store).reclaim();
                 return Err(format!("Der Ordner ist gerade in Benutzung: {error}"));
             }
             std::thread::sleep(Duration::from_millis(250));
@@ -572,7 +594,11 @@ pub fn rename(app: &AppHandle, wanted: &str) -> Result<(), String> {
     let old_file = new_dir.join(file.file_name().ok_or("keine Projektdatei")?);
     let new_file = new_dir.join(format!("{name}.{EXTENSION}"));
     std::fs::rename(&old_file, &new_file).map_err(|e| e.to_string())?;
-    lock(&editor.store).moved_to(new_dir, new_file, &name)?;
+    {
+        let mut store = lock(&editor.store);
+        store.moved_to(new_dir, new_file, &name)?;
+        store.reclaim()?;
+    }
     forget_recent(app, &dir.display().to_string());
     activate(app)?;
     // The window starts a new terminal by itself, the project file is another one now.
@@ -671,7 +697,7 @@ fn set_job(app: &AppHandle, change: impl FnOnce(&mut Job)) {
         change(&mut job);
         job.clone()
     };
-    let _ = app.emit("job", status);
+    web::emit(app, "job", status);
 }
 
 pub fn job(app: &AppHandle) -> Job {
@@ -1151,10 +1177,13 @@ pub fn ask_window(app: &AppHandle, event: &str, mut payload: Value) -> Result<Ve
     let (send, receive) = mpsc::channel();
     lock(&editor.frames).insert(id, send);
     payload["id"] = json!(id);
-    app.emit(event, payload).map_err(|e| e.to_string())?;
+    if let Err(error) = web::request(app, event, payload) {
+        lock(&editor.frames).remove(&id);
+        return Err(error);
+    }
     let result = receive.recv_timeout(Duration::from_secs(45));
     lock(&editor.frames).remove(&id);
-    result.map_err(|_| "das Editorfenster hat nicht geantwortet".to_string())?
+    result.map_err(|_| "die Oberfläche hat nicht geantwortet (Fenster oder Browser-Seite offen und sichtbar?)".to_string())?
 }
 
 pub fn graphic_source(app: &AppHandle, id: &str) -> Result<String, String> {
@@ -1195,7 +1224,7 @@ fn set_export(app: &AppHandle, change: impl FnOnce(&mut Export)) {
         change(&mut export);
         export.clone()
     };
-    let _ = app.emit("export", status);
+    web::emit(app, "export", status);
 }
 
 fn render_file(dir: &Path) -> PathBuf {
@@ -1224,12 +1253,49 @@ pub fn export(app: &AppHandle, options: Options) -> Result<String, String> {
     set_export(app, |e| {
         *e = Export { state: "rendering".into(), path: path.clone(), ..Export::default() };
     });
+    *lock(&editor.export_activity) = std::time::Instant::now();
     if picture {
-        app.emit("export-request", plan).map_err(|e| e.to_string())?;
+        let asked = web::request(app, "export-request", serde_json::to_value(&plan).map_err(|e| e.to_string())?);
+        match asked {
+            Ok(renderer) => *lock(&editor.export_renderer) = Some(renderer),
+            Err(error) => {
+                // Nobody can draw: the export does not start, and does not hang as "rendering".
+                *lock(&editor.exporting) = None;
+                set_export(app, |e| *e = Export::default());
+                return Err(error);
+            }
+        }
     } else {
+        *lock(&editor.export_renderer) = None;
         export_finish(app, None);
     }
     Ok(path)
+}
+
+/// Ends an export whose picture does not come any more: the window was closed, the page left or
+/// froze. Without it the state would stay "rendering" for good.
+pub fn watch_export(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(3));
+        let status = export_status(&app);
+        if status.state != "rendering" {
+            continue;
+        }
+        let editor = editor(&app);
+        let idle = lock(&editor.export_activity).elapsed();
+        let renderer = lock(&editor.export_renderer).clone();
+        // The first picture can take a while: media are opened and graphics start up.
+        let limit = Duration::from_secs(if status.progress == 0.0 { 180 } else { 120 });
+        if renderer.as_deref().is_some_and(|who| !web::renderer_alive(&app, who)) {
+            export_finish(&app, Some("Das Fenster oder die Seite, die das Bild zeichnet, ist weg. Export abgebrochen.".into()));
+        } else if idle > limit {
+            export_finish(&app, Some("Die Oberfläche liefert kein Bild mehr (Zeitüberschreitung). Bei einer Browser-Seite muss der Tab sichtbar bleiben.".into()));
+        }
+    });
+}
+
+fn alive_sign(app: &AppHandle) {
+    *lock(&editor(app).export_activity) = std::time::Instant::now();
 }
 
 pub fn export_chunk(app: &AppHandle, position: u64, bytes: &[u8]) -> Result<(), String> {
@@ -1237,6 +1303,7 @@ pub fn export_chunk(app: &AppHandle, position: u64, bytes: &[u8]) -> Result<(), 
     if export_status(app).state != "rendering" {
         return Err("Export abgebrochen".into());
     }
+    alive_sign(app);
     let dir = lock(&editor(app).store).dir.clone();
     let mut file = std::fs::OpenOptions::new()
         .create(true)
@@ -1252,6 +1319,7 @@ pub fn export_progress(app: &AppHandle, progress: f64) -> Result<(), String> {
     if export_status(app).state != "rendering" {
         return Err("Export abgebrochen".into());
     }
+    alive_sign(app);
     set_export(app, |e| e.progress = progress);
     Ok(())
 }
@@ -1277,7 +1345,10 @@ pub fn export_finish(app: &AppHandle, error: Option<String>) {
     }
     let Some((project, plan)) = lock(&editor.exporting).take() else { return };
     let dir = lock(&editor.store).dir.clone();
-    set_export(app, |e| e.state = "mixing".into());
+    set_export(app, |e| {
+        e.state = "mixing".into();
+        e.progress = 0.0;
+    });
     let app = app.clone();
     std::thread::spawn(move || {
         let picture = render_file(&dir);
@@ -1293,7 +1364,8 @@ pub fn export_finish(app: &AppHandle, error: Option<String>) {
             std::fs::create_dir_all(dir.join("proxies")).map_err(|e| e.to_string())?;
             media::filtered_audio(&source.path, &chain, &path)
         });
-        let result = processed.and_then(|()| export::assemble(&project, &dir, &plan, &picture, &out));
+        let tell = |progress: f64| set_export(&app, |e| e.progress = progress);
+        let result = processed.and_then(|()| export::assemble(&project, &dir, &plan, &picture, &out, &tell));
         let _ = std::fs::remove_file(picture);
         // Sounds that ask for a credit: the lines go next to the video.
         let credits = credits_of(&project);

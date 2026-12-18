@@ -1,5 +1,5 @@
 /** Calls into the Rust core. Errors are shown to the user, not swallowed. */
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./platform";
 
 type Listener = (message: string) => void;
 let report: Listener = console.error;

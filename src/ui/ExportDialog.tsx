@@ -1,5 +1,5 @@
 /** What to export, how and which part. */
-import { open } from "@tauri-apps/plugin-dialog";
+import { open } from "../platform";
 import { useEffect, useState } from "react";
 import { call, fail } from "../core";
 import { renderStill } from "../engine/render";

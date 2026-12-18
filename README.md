@@ -29,6 +29,22 @@ npm run app
 Beim ersten Start fragt Claude Code im Terminal rechts einmal, ob du dem Projektordner vertraust.
 Projekte liegen unter `Videos\VVPS`, Exporte im Unterordner `exports` des Projekts.
 
+### Im Chat statt im Terminal
+
+VVPS läuft auch ohne eigenes Fenster (`vvps.exe --headless`). Die Oberfläche ist dann eine Seite im
+Browser-Bereich von Claude Desktop, Claude arbeitet im normalen Chat und bedient den Editor über
+dieselben MCP-Werkzeuge; Terminal und Claude-Panel fehlen in der Seite. Eine Instanz kann beides
+gleichzeitig bedienen: läuft das Fenster, öffnet man dieselbe Adresse (Werkzeug `ui_url`) im Browser.
+
+```powershell
+npx tauri build --no-bundle          # baut das Programm mit eingebetteter Oberfläche
+powershell -File scripts\install.ps1  # installiert es, den Dateityp .vvps und den Skill "vvps" für Claude
+```
+
+Danach genügt im Chat „schneide mit VVPS …“: der Skill startet den Kern, verbindet die Werkzeuge
+(einmalig, mit Rückfrage) und öffnet die Seite. Die Seite muss beim Exportieren sichtbar bleiben, sie
+zeichnet das Bild. Ein Projekt gehört immer nur einem Editor (zweites Öffnen wird abgelehnt).
+
 ## Was geht
 
 **Schneiden**

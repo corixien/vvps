@@ -1,5 +1,5 @@
 /** Fetches the looks a frame needs before it is drawn. */
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../platform";
 import { loadLut } from "./effects";
 import { viewsOf, type Layer } from "./timeline";
 

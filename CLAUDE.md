@@ -11,6 +11,8 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 - `src-tauri/src/commands.rs` – alle Schnittbefehle; `store.rs` – Speichern, Rückgängig
 - `src-tauri/src/editor.rs` – laufender Editor (Import, Export, Whisper, Umbenennen);
   `tools.rs` – die MCP-Werkzeuge; `mcp.rs` – Protokoll und Werkzeugliste
+- `src-tauri/src/web.rs` – derselbe Editor als Seite im Browser: HTTP auf 127.0.0.1 (Befehle `/api/<name>`, Ereignisse `/poll`,
+  Dateien `/file`, Oberfläche, `/mcp`); `src/platform.ts` ist die einzige Stelle, die Tauri oder HTTP wählt
 - `anim.rs` Keyframes, `captions.rs` Untertitel, `speech.rs` whisper.cpp, `audio.rs` Tonmischung,
   `beats.rs` Takterkennung, `library.rs` Sound- und Musikbibliothek (Index, Messung, Suche, Openverse, Grundstock),
   `export.rs` Formate, `session.rs` Claude-Gespräch je Projekt
@@ -27,9 +29,27 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 ## Befehle
 
 - `npm run app` – App starten (`tauri dev`)
+- `npx tauri build --no-bundle` – Release mit eingebetteter Oberfläche (ein plain `cargo build --release` lädt `localhost:1420`!)
 - `npm run check` – Typprüfung, Vitest, Cargo-Tests
 - `VVPS_PROJECT=<Ordner>` – diesen Projektordner öffnen (zum Testen)
 - `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` – Fenster per CDP steuern
+
+## Zwei Betriebsarten, ein Kern
+
+- **Eigenständig:** Tauri-Fenster mit Claude Code im Terminal (`npm run app`, `vvps.exe`).
+- **Im Chat:** `vvps.exe --headless` (kein Fenster) und die Oberfläche als Seite im Browser-Bereich von Claude Desktop;
+  Claude arbeitet im normalen Chat über MCP, das Terminal wird nicht gezeigt. Skill `skills/vvps`, Installation `scripts/install.ps1`.
+- Beide benutzen dieselben Befehle, Projektdateien und MCP-Werkzeuge. Die laufende Instanz schreibt `%USERPROFILE%\.vvps\server.json`
+  (Port, fester Schlüssel aus `web.json`, URL); nur wer den üblichen Port 47800 bekommt, schreibt sie. Tests: `VVPS_WEB_PORT=0`.
+- Jedes `app.emit` geht über `web::emit` (Fenster und Seiten), jede Bitte ans Fenster, etwas zu zeichnen (`view_frames`,
+  Export), über `web::request`: sie geht an das Tauri-Fenster, sonst an genau eine sichtbare Seite. Keiner da = sofort Fehler.
+- Neue Tauri-Befehle gehören auch in `web::call` (die Liste in `main.rs` und dort gleich halten); in der Oberfläche nie direkt
+  `@tauri-apps/*` importieren, nur `src/platform.ts`.
+- Ein Projekt gehört einem Editor: `Store::open_claimed` hält es exklusiv (Sperrdatei in `%USERPROFILE%\.vvps\locks`).
+  Ändert jemand die Projektdatei von außen, wird seine Fassung vor dem Überschreiben nach `.vvps/backups/von-aussen-*` kopiert.
+- Export: Bild kommt aus dem Fenster/der Seite, der Ton wird erst zu `.vvps/mix.wav` gemischt und dann verbunden
+  (`export::assemble`, beide Schritte mit `media::run_watched`: ohne Fortschritt 90 s = beendet und einmal neu).
+  `editor::watch_export` beendet Exporte, deren Zeichner weg ist oder schweigt.
 
 ## Festgelegt
 
@@ -70,4 +90,6 @@ Hell: `#5B8FCE #AAC3E1 #1D4E89 #F3F6F9 #AAB4C2`. Dunkel: `#0F1620 #17202C #2A374
 - Whisper und Modelle liegen in `%USERPROFILE%\.vvps`, nie im Repo.
 - Grafik-Code nie im App-Fenster ausführen, nur im Worker ohne Netz und ohne Tauri.
 - Fremde Shader, Bausteine und Schriften nur mit geprüfter Lizenz je Datei.
-- Der MCP-Server hört nur auf 127.0.0.1, verlangt das Token und lehnt Anfragen mit `Origin` ab.
+- Der MCP-Server hört nur auf 127.0.0.1, verlangt das Token und lehnt Anfragen mit `Origin` ab (auch `/mcp` in `web.rs`).
+  Die Browser-Schnittstelle (`/api`, `/poll`, `/file`) verlangt dasselbe Token, prüft `Host` und erlaubt nur den eigenen `Origin`;
+  Dateien liefert sie nur, die auch das Tauri-Fenster laden dürfte (Asset-Bereich).

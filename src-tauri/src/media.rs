@@ -15,7 +15,91 @@ pub fn tool(program: &str) -> Command {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    // ffmpeg reads the keyboard unless told not to; without a console that can make it spin forever.
+    if program == "ffmpeg" {
+        command.arg("-nostdin");
+    }
     command
+}
+
+/// How long ffmpeg may go without moving forward before it counts as stuck.
+const STALL: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// Runs ffmpeg, which has to be started with `-progress pipe:1`, and reports how far it got
+/// (0 to 1 of `total` seconds of output). One that stops moving is killed, not waited for.
+pub fn run_watched(command: Command, total: f64, on_progress: &dyn Fn(f64)) -> Result<(), String> {
+    watch(command, total, on_progress, STALL)
+}
+
+fn watch(mut command: Command, total: f64, on_progress: &dyn Fn(f64), stall: std::time::Duration) -> Result<(), String> {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::Stdio;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|e| format!("{:?} lässt sich nicht starten: {e}", command.get_program()))?;
+    let time = Arc::new(AtomicU64::new(0));
+    let (stdout, mut stderr) = (child.stdout.take(), child.stderr.take());
+    let reader = stdout.map(|out| {
+        let time = time.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                if let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.trim().parse::<u64>().ok()) {
+                    time.store(us.max(1), Ordering::Relaxed);
+                }
+            }
+        })
+    });
+    let errors = std::thread::spawn(move || {
+        // Everything is read so the pipe never fills up; only the end is kept.
+        let (mut tail, mut buffer) = (Vec::new(), [0u8; 4096]);
+        if let Some(err) = stderr.as_mut() {
+            while let Ok(n) = err.read(&mut buffer) {
+                if n == 0 {
+                    break;
+                }
+                tail.extend_from_slice(&buffer[..n]);
+                if tail.len() > 16_384 {
+                    tail.drain(..tail.len() - 8_192);
+                }
+            }
+        }
+        String::from_utf8_lossy(&tail).into_owned()
+    });
+    let (mut last, mut moved) = (0, Instant::now());
+    let outcome = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) => {}
+            Err(e) => break Err(e.to_string()),
+        }
+        let now = time.load(Ordering::Relaxed);
+        if now != last {
+            last = now;
+            moved = Instant::now();
+            on_progress((now as f64 / 1e6 / total.max(0.001)).clamp(0.0, 1.0));
+        }
+        if moved.elapsed() > stall {
+            let _ = child.kill();
+            let _ = child.wait();
+            break Err("ffmpeg kam nicht mehr voran und wurde beendet".to_string());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    };
+    if let Some(reader) = reader {
+        let _ = reader.join();
+    }
+    let text = errors.join().unwrap_or_default();
+    match outcome {
+        Ok(status) if status.success() => Ok(()),
+        Ok(_) => {
+            let tail: Vec<&str> = text.lines().rev().take(4).collect();
+            Err(tail.into_iter().rev().collect::<Vec<_>>().join(" | "))
+        }
+        Err(message) => Err(message),
+    }
 }
 
 pub fn run(mut command: Command) -> Result<Vec<u8>, String> {
@@ -480,5 +564,33 @@ mod tests {
         .unwrap();
         assert_eq!(probe.kind, MediaKind::Audio);
         assert!(webview_plays(&probe, "mp3"));
+    }
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_makes_no_progress_is_ended() {
+        let mut command = tool("ping");
+        command.args(["-n", "20", "127.0.0.1"]);
+        let started = std::time::Instant::now();
+        let result = watch(command, 10.0, &|_| {}, Duration::from_millis(700));
+        assert!(result.unwrap_err().contains("nicht mehr voran"));
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_finishes_is_fine_and_one_that_fails_says_why() {
+        let mut ok = tool("cmd");
+        ok.args(["/c", "echo hallo"]);
+        assert!(watch(ok, 1.0, &|_| {}, Duration::from_secs(5)).is_ok());
+        let mut bad = tool("cmd");
+        bad.args(["/c", "echo kaputt 1>&2 & exit 3"]);
+        assert!(watch(bad, 1.0, &|_| {}, Duration::from_secs(5)).unwrap_err().contains("kaputt"));
     }
 }

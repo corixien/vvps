@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::media::{run, tool};
+use crate::media::{self, tool};
 use crate::model::Project;
 use crate::{audio, captions};
 
@@ -187,42 +187,29 @@ fn picture_filter(plan: &Plan) -> Option<String> {
     shape.map(|s| format!("{s},format=yuv420p[v]"))
 }
 
-/// Writes the final file from the silent `picture` and the project's sound.
-pub fn assemble(project: &Project, dir: &Path, plan: &Plan, picture: &Path, out: &Path) -> Result<(), String> {
+/// One more try for a step that got stuck; any other failure stays one.
+fn twice(mut step: impl FnMut() -> Result<(), String>) -> Result<(), String> {
+    match step() {
+        Err(e) if e.contains("nicht mehr voran") => step(),
+        other => other,
+    }
+}
+
+/// Writes the final file from the silent `picture` and the project's sound. The sound is mixed
+/// into a file of its own first and joined afterwards: two plain steps instead of one large one
+/// that once got stuck, and each of them is watched and tried again if it stops moving.
+pub fn assemble(project: &Project, dir: &Path, plan: &Plan, picture: &Path, out: &Path, progress: &dyn Fn(f64)) -> Result<(), String> {
     let format = plan.options.format;
-    let mut command = tool("ffmpeg");
-    command.args(["-v", "error", "-y"]);
-    let first = if format.has_picture() {
-        command.arg("-i").arg(picture);
-        1
-    } else {
-        0
-    };
     let silent = plan.options.mute || format == Format::Gif;
-    let sound = if silent { None } else { audio::graph(project, dir, plan.from, plan.to, first) };
+    let sound = if silent { None } else { audio::graph(project, dir, plan.from, plan.to, 0) };
     if !format.has_picture() && sound.is_none() {
         return Err("in diesem Abschnitt ist kein Ton".into());
     }
-    let video = format.has_picture().then(|| picture_filter(plan)).flatten();
-    let mut filters = Vec::new();
-    if let Some((inputs, graph)) = &sound {
-        for input in inputs {
-            command.args(["-i", input]);
-        }
-        filters.push(graph.clone());
-    }
-    filters.extend(video.clone());
-    let script = dir.join(".vvps").join("export.filter");
-    if !filters.is_empty() {
-        std::fs::write(&script, filters.join(";\n")).map_err(|e| e.to_string())?;
-        command.arg("-/filter_complex").arg(&script);
-    }
-    if format.has_picture() {
-        command.args(["-map", if video.is_some() { "[v]" } else { "0:v" }]);
-    }
-    if sound.is_some() {
-        command.args(["-map", "[a]"]);
-    }
+    let length = plan.to - plan.from;
+    let work = dir.join(".vvps");
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let (mix, audio_script, video_script) = (work.join("mix.wav"), work.join("export-audio.filter"), work.join("export-video.filter"));
+    let bitrate = format!("{}k", if plan.options.audio_bitrate == 0 { 192 } else { plan.options.audio_bitrate.clamp(64, 320) });
     let crf = |small: u32, good: u32, best: u32| {
         match plan.options.quality {
             Quality::Small => small,
@@ -231,41 +218,81 @@ pub fn assemble(project: &Project, dir: &Path, plan: &Plan, picture: &Path, out:
         }
         .to_string()
     };
-    match format {
-        // Nothing to change: the window's picture goes in untouched.
-        Format::Mp4 if video.is_none() => {
-            command.args(["-c:v", "copy"]);
+    let result = (|| -> Result<(), String> {
+        let mut mixed: Option<&Path> = None;
+        if let Some((inputs, graph)) = &sound {
+            let alone = !format.has_picture();
+            std::fs::write(&audio_script, graph).map_err(|e| e.to_string())?;
+            twice(|| {
+                let mut command = tool("ffmpeg");
+                command.args(["-v", "error", "-y", "-progress", "pipe:1"]);
+                for input in inputs {
+                    command.args(["-i", input]);
+                }
+                // The length is also given outright: what is longer than the timeline is never written.
+                command.arg("-/filter_complex").arg(&audio_script).args(["-map", "[a]", "-t"]).arg(format!("{length:.6}"));
+                match format {
+                    Format::Mp3 => command.args(["-c:a", "libmp3lame", "-b:a", &bitrate]),
+                    _ => command.args(["-c:a", "pcm_s16le"]),
+                };
+                command.arg(if alone { out } else { &mix });
+                media::run_watched(command, length, &|p| progress(if alone { p } else { p * 0.5 }))
+            })?;
+            if alone {
+                return Ok(());
+            }
+            mixed = Some(&mix);
         }
-        Format::Mp4 => {
-            command.args(["-c:v", "libx264", "-preset", "veryfast", "-crf", &crf(27, 21, 17)]);
+        let video = picture_filter(plan);
+        let base = if mixed.is_some() { 0.5 } else { 0.0 };
+        if let Some(filter) = &video {
+            std::fs::write(&video_script, filter).map_err(|e| e.to_string())?;
         }
-        Format::Hevc => {
-            command.args(["-c:v", "libx265", "-preset", "fast", "-crf", &crf(30, 25, 21), "-tag:v", "hvc1", "-pix_fmt", "yuv420p"]);
-        }
-        Format::Webm => {
-            command.args(["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", &crf(40, 33, 27), "-row-mt", "1", "-deadline", "good", "-cpu-used", "4"]);
-        }
-        Format::Prores => {
-            command.args(["-c:v", "prores_ks", "-profile:v", &crf(1, 2, 3), "-pix_fmt", "yuv422p10le"]);
-        }
-        Format::Gif | Format::Mp3 | Format::Wav => {}
+        twice(|| {
+            let mut command = tool("ffmpeg");
+            command.args(["-v", "error", "-y", "-progress", "pipe:1", "-i"]).arg(picture);
+            if let Some(mixed) = mixed {
+                command.arg("-i").arg(mixed);
+            }
+            if video.is_some() {
+                command.arg("-/filter_complex").arg(&video_script);
+            }
+            command.args(["-map", if video.is_some() { "[v]" } else { "0:v" }]);
+            if mixed.is_some() {
+                command.args(["-map", "1:a"]);
+            }
+            match format {
+                // Nothing to change: the window's picture goes in untouched.
+                Format::Mp4 if video.is_none() => command.args(["-c:v", "copy"]),
+                Format::Mp4 => command.args(["-c:v", "libx264", "-preset", "veryfast", "-crf", &crf(27, 21, 17)]),
+                Format::Hevc => command.args(["-c:v", "libx265", "-preset", "fast", "-crf", &crf(30, 25, 21), "-tag:v", "hvc1", "-pix_fmt", "yuv420p"]),
+                Format::Webm => command.args(["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", &crf(40, 33, 27), "-row-mt", "1", "-deadline", "good", "-cpu-used", "4"]),
+                Format::Prores => command.args(["-c:v", "prores_ks", "-profile:v", &crf(1, 2, 3), "-pix_fmt", "yuv422p10le"]),
+                Format::Gif | Format::Mp3 | Format::Wav => &mut command,
+            };
+            if mixed.is_some() {
+                match format {
+                    Format::Mp4 | Format::Hevc => command.args(["-c:a", "aac", "-b:a", &bitrate]),
+                    Format::Webm => command.args(["-c:a", "libopus", "-b:a", &bitrate]),
+                    Format::Prores | Format::Wav => command.args(["-c:a", "pcm_s16le"]),
+                    Format::Mp3 => command.args(["-c:a", "libmp3lame", "-b:a", &bitrate]),
+                    Format::Gif => &mut command,
+                };
+            }
+            if matches!(format, Format::Mp4 | Format::Hevc | Format::Prores) {
+                command.args(["-movflags", "+faststart"]);
+            }
+            command.arg(out);
+            media::run_watched(command, length, &|p| progress(base + p * (1.0 - base)))
+        })
+    })();
+    for file in [&mix, &audio_script, &video_script] {
+        let _ = std::fs::remove_file(file);
     }
-    let bitrate = format!("{}k", if plan.options.audio_bitrate == 0 { 192 } else { plan.options.audio_bitrate.clamp(64, 320) });
-    if sound.is_some() {
-        match format {
-            Format::Mp4 | Format::Hevc => command.args(["-c:a", "aac", "-b:a", &bitrate]),
-            Format::Webm => command.args(["-c:a", "libopus", "-b:a", &bitrate]),
-            Format::Prores | Format::Wav => command.args(["-c:a", "pcm_s16le"]),
-            Format::Mp3 => command.args(["-c:a", "libmp3lame", "-b:a", &bitrate]),
-            Format::Gif => &mut command,
-        };
+    if result.is_err() {
+        // A half written file would pass for a finished video.
+        let _ = std::fs::remove_file(out);
     }
-    if matches!(format, Format::Mp4 | Format::Hevc | Format::Prores) {
-        command.args(["-movflags", "+faststart"]);
-    }
-    command.arg(out);
-    let result = run(command).map(|_| ());
-    let _ = std::fs::remove_file(script);
     if result.is_ok() && plan.options.srt {
         std::fs::write(out.with_extension("srt"), captions::srt(project, plan.from, plan.to)).map_err(|e| e.to_string())?;
     }

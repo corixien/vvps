@@ -220,8 +220,9 @@ pub fn graph(project: &Project, dir: &Path, from: f64, to: f64, first: usize) ->
             trim(&labels[i][0], cut[i][0])
         } else {
             for (k, piece) in cut[i].iter().enumerate() {
-                // Short pieces are padded so the parts join without gaps.
-                graph.push(format!("{},apad,atrim=duration={:.6}[p{i}_{k}]", trim(&labels[i][k], *piece), piece.2));
+                // Short pieces are padded so the parts join without gaps. The padding has an end:
+                // an endless one (plain `apad`) kept ffmpeg running forever behind `atrim`.
+                graph.push(format!("{},apad=whole_dur={:.6},atrim=duration={:.6}[p{i}_{k}]", trim(&labels[i][k], *piece), piece.2, piece.2));
             }
             let parts: String = (0..cut[i].len()).map(|k| format!("[p{i}_{k}]")).collect();
             format!("{parts}concat=n={}:v=0:a=1", cut[i].len())
@@ -252,7 +253,7 @@ pub fn graph(project: &Project, dir: &Path, from: f64, to: f64, first: usize) ->
         format!("amix=inputs={}:normalize=0:duration=longest,", sounds.len())
     };
     graph.push(format!(
-        "{mixed}{mix}alimiter=limit=0.97,apad,atrim=start={from:.6}:end={to:.6},asetpts=PTS-STARTPTS[a]"
+        "{mixed}{mix}alimiter=limit=0.97,apad=whole_dur={to:.6},atrim=start={from:.6}:end={to:.6},asetpts=PTS-STARTPTS[a]"
     ));
     Some((inputs, graph.join(";\n")))
 }
@@ -303,6 +304,9 @@ mod tests {
         assert!(graph.contains(",atempo=2,atempo=2,atempo=1.250000"));
         assert!(graph.contains("adelay=1000:all=1[c1]"));
         assert!(graph.ends_with("atrim=start=0.000000:end=2.000000,asetpts=PTS-STARTPTS[a]"));
+        // Endless padding behind atrim kept ffmpeg running forever on a large mix.
+        assert!(graph.contains("apad=whole_dur=2.000000,atrim=start="), "{graph}");
+        assert!(!graph.contains("apad,"), "{graph}");
     }
 
     #[test]

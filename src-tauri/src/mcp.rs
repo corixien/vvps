@@ -15,7 +15,7 @@ pub type Handler = Arc<dyn Fn(&str, Value) -> Result<Vec<Content>, String> + Sen
 
 const INSTRUCTIONS: &str = "Werkzeuge des Videoeditors VVPS. Zuerst get_project aufrufen. \
 Alle Änderungen über edit (Sekunden, ein Aufruf = ein Rückgängig-Schritt). \
-Das Ergebnis mit view_frames ansehen. Animationen (Zoom, Fahrten, Ein- und Ausblenden) mit Keyframes über set_keys, Aussehen mit add_effect. Alles Gezeichnete (Titel, Grafiken, Formen, Untertitel-Akzent, eigene Motion Graphics) im Video-Design des Projekts halten: get_project → design, Skill video-design; steht dort design_geaendert, zuerst den Menschen fragen. Die .vvps-Projektdatei nie direkt bearbeiten.";
+Das Ergebnis mit view_frames ansehen. Animationen (Zoom, Fahrten, Ein- und Ausblenden) mit Keyframes über set_keys, Aussehen mit add_effect. Alles Gezeichnete (Titel, Grafiken, Formen, Untertitel-Akzent, eigene Motion Graphics) im Video-Design des Projekts halten: get_project → design, Skill video-design; steht dort design_geaendert, zuerst den Menschen fragen. Die .vvps-Projektdatei nie direkt bearbeiten. Arbeitest du nicht im Projektordner, lies mit read_guide die Projektanleitung und die passenden Skills.";
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({
@@ -99,6 +99,13 @@ pub fn tools() -> Value {
         tool("export", "Fertiges Video rendern (läuft im Hintergrund, Ergebnis über export_status).",
             json!({"name":{"type":"string","description":"Dateiname ohne Pfad"},"format":{"type":"string","enum":["mp4","hevc","webm","prores","gif","mp3","wav"]},"width":number,"height":number,"fps":number,"quality":{"type":"string","enum":["small","good","best"]},"framing":{"type":"string","enum":["crop","bars","blur"]},"from":number,"to":number,"mute":{"type":"boolean"},"burnCaptions":{"type":"boolean"},"srt":{"type":"boolean"}}), &[]),
         tool("export_status", "Fortschritt und Pfad des letzten Exports.", json!({}), &[]),
+        tool("read_guide", "Anleitung des offenen Projekts: ohne name die Projektanleitung (CLAUDE.md) und die Liste der Skills (schnitt, trailer, doku, vlog, shorts, sound-musik, grafiken, video-design …), mit name den Skill. Zuerst aufrufen, wenn du nicht im Projektordner arbeitest.",
+            json!({"name":text}), &[]),
+        tool("list_projects", "Das offene Projekt und die zuletzt benutzten Projekte (Name | Ordner).", json!({}), &[]),
+        tool("open_project", "Ein Projekt öffnen: Name aus list_projects, Ordner oder .vvps-Datei. Das Fenster wechselt mit. Nicht möglich während eines Exports oder einer Spracherkennung.",
+            json!({"project":text}), &["project"]),
+        tool("new_project", "Neues leeres Projekt anlegen und öffnen (Ordner unter Videos\\VVPS).", json!({"name":text}), &[]),
+        tool("ui_url", "Adresse der Editor-Oberfläche für den Browser. Die Seite ist das Editorfenster, sie muss offen und sichtbar sein, damit view_frames und Exporte Bilder bekommen (get_project meldet unter oberflaeche, ob eine offen ist).", json!({}), &[]),
     ])
 }
 

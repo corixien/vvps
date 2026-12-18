@@ -10,14 +10,30 @@ use crate::speech;
 
 #[tauri::command]
 pub fn init(app: AppHandle) -> Value {
-    // The window was (re)loaded, so an unfinished render will never arrive.
-    editor::export_finish(&app, Some("abgebrochen".into()));
-    let first = editor(&app).first_run.swap(false, std::sync::atomic::Ordering::SeqCst);
+    init_for(&app, "window", false)
+}
+
+/// What a window or page needs when it has loaded. `client` is "window" for the Tauri window,
+/// else the page's own id.
+pub fn init_for(app: &AppHandle, client: &str, page: bool) -> Value {
+    let editor = editor(app);
+    if page {
+        editor.hub.touch(client, true);
+    } else {
+        editor.window_ready.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    // The one that drew the export was (re)loaded, so what is unfinished will never arrive.
+    if lock(&editor.export_renderer).as_deref() == Some(client) {
+        editor::export_finish(app, Some("abgebrochen".into()));
+    }
+    let first = editor.first_run.swap(false, std::sync::atomic::Ordering::SeqCst);
     json!({
-        "state": editor::snapshot(&app),
-        "export": editor::export_status(&app),
-        "job": editor::job(&app),
+        "state": editor::snapshot(app),
+        "export": editor::export_status(app),
+        "job": editor::job(app),
         "start": first,
+        "seq": editor.hub.seq(),
+        "epoch": crate::web::epoch(),
     })
 }
 
@@ -135,14 +151,13 @@ pub fn graphic_source(app: AppHandle, id: String) -> Result<String, String> {
 #[tauri::command]
 pub fn answer_frame(app: AppHandle, request: Request<'_>) -> Result<(), String> {
     let id = header(&request, "x-id").and_then(|v| v.parse().ok()).ok_or("x-id fehlt")?;
-    let data = bytes(&request)?;
-    let result = if header(&request, "x-error").is_some() {
-        Err(String::from_utf8_lossy(data).into_owned())
-    } else {
-        Ok(data.to_vec())
-    };
-    editor::answer_frame(&app, id, result);
+    answer_frame_bytes(&app, id, header(&request, "x-error").is_some(), bytes(&request)?);
     Ok(())
+}
+
+pub fn answer_frame_bytes(app: &AppHandle, id: u64, failed: bool, data: &[u8]) {
+    let result = if failed { Err(String::from_utf8_lossy(data).into_owned()) } else { Ok(data.to_vec()) };
+    editor::answer_frame(app, id, result);
 }
 
 #[tauri::command]
