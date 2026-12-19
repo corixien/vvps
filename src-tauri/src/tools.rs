@@ -441,7 +441,8 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
                 .and_then(|item| item["dir"].as_str().map(String::from));
             editor::open_project(app, Path::new(found.as_deref().unwrap_or(wanted)))?;
             let name = lock(&editor_state.store).project.timeline.name.clone();
-            did(format!("Projekt {name} geöffnet"))
+            let dir = lock(&editor_state.store).dir.display().to_string();
+            did(format!("Projekt {name} geöffnet. Ordner: {dir}. Arbeitest du im Chat, wechsle dein Arbeitsverzeichnis dorthin (dort liegen CLAUDE.md und die Skills)."))
         }
         "new_project" => {
             editor::new_project(app, args["name"].as_str().unwrap_or("Neues Video"), "", &[], ImportMode::Keep)?;
@@ -449,7 +450,7 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
                 let store = lock(&editor_state.store);
                 (store.project.timeline.name.clone(), store.dir.display().to_string())
             };
-            did(format!("Neues Projekt {name} in {dir}"))
+            did(format!("Neues Projekt {name} angelegt. Ordner: {dir} (mit medien, exports, grafiken, CLAUDE.md und Skills). Arbeitest du im Chat, wechsle dein Arbeitsverzeichnis dorthin."))
         }
         "read_guide" => text(guide(app, args["name"].as_str())?),
         other => Err(format!("unbekanntes Werkzeug {other}")),

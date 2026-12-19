@@ -59,6 +59,10 @@ fn untouched(path: &Path, old: &str) -> bool {
 /// Instructions and skills are only created, so the user's own edits survive.
 /// The MCP address changes with every start and is always rewritten.
 pub fn prepare(dir: &Path, port: u16, token: &str) -> Result<(), String> {
+    // The folders of a project are there from the start, so that one can work in it right away.
+    for folder in ["medien", "exports"] {
+        std::fs::create_dir_all(dir.join(folder)).map_err(|e| format!("{}: {e}", dir.join(folder).display()))?;
+    }
     for (name, content) in FILES {
         let path = dir.join(name);
         let outdated = (name == "CLAUDE.md" && [FIRST_INSTRUCTIONS, SECOND_INSTRUCTIONS].iter().any(|old| untouched(&path, old)))
@@ -91,6 +95,7 @@ mod tests {
         let file = dir.join("CLAUDE.md");
         std::fs::write(&file, FIRST_INSTRUCTIONS).unwrap();
         prepare(&dir, 1, "t").unwrap();
+        assert!(dir.join("exports").is_dir() && dir.join("medien").is_dir());
         assert!(std::fs::read_to_string(&file).unwrap().contains("set_keys"));
         std::fs::write(&file, "mein eigener Text").unwrap();
         prepare(&dir, 1, "t").unwrap();

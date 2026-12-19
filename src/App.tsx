@@ -513,6 +513,12 @@ export function App() {
     const paths = await open({ multiple: true, title: "Medien importieren", filters: [{ name: "Video, Bild, Ton", extensions: MEDIA_EXTENSIONS }] });
     if (paths) importPaths(paths);
   };
+  /** Asks for the name first, then makes the folder in Videos\VVPS with everything Claude needs. */
+  const newProject = async () => {
+    const name = await ask("Neues Projekt", { placeholder: "Name des Videos", ok: "Anlegen" });
+    if (!name?.trim()) return;
+    if ((await call("new_project", { name, brief: "", files: [], mode: "keep" })) !== undefined) setStart(false);
+  };
   const openProject = async () => {
     const dir = await open({ title: "Projekt öffnen", filters: [{ name: "VVPS-Projekt", extensions: ["vvps"] }] });
     if (dir) await call("open_project", { dir });
@@ -886,7 +892,7 @@ export function App() {
           <Menu
             label="Datei"
             items={[
-              { label: "Neues Projekt …", run: () => setStart(true) },
+              { label: "Neues Projekt …", run: () => void newProject() },
               { label: "Projekt öffnen …", run: () => void openProject() },
               { label: "Projekt umbenennen", run: () => setRenaming(project.name) },
               { label: "Projektordner zeigen", run: () => void call("reveal", { path: state.dir }) },

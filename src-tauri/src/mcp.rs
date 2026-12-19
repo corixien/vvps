@@ -104,7 +104,7 @@ pub fn tools() -> Value {
         tool("list_projects", "Das offene Projekt und die zuletzt benutzten Projekte (Name | Ordner).", json!({}), &[]),
         tool("open_project", "Ein Projekt öffnen: Name aus list_projects, Ordner oder .vvps-Datei. Das Fenster wechselt mit. Nicht möglich während eines Exports oder einer Spracherkennung.",
             json!({"project":text}), &["project"]),
-        tool("new_project", "Neues leeres Projekt anlegen und öffnen (Ordner unter Videos\\VVPS).", json!({"name":text}), &[]),
+        tool("new_project", "Neues leeres Projekt anlegen und öffnen: Ordner unter Videos\\VVPS mit medien, exports, grafiken, CLAUDE.md und Skills. Vorher den Namen beim Menschen erfragen. Die Antwort nennt den Ordner: im Chat das Arbeitsverzeichnis dorthin wechseln.", json!({"name":text}), &[]),
         tool("ui_url", "Adresse der Editor-Oberfläche für den Browser. Die Seite zum Zuschauen und Eingreifen; view_frames und Exporte laufen auch ohne sie (der Kern zeichnet dann in einem unsichtbaren Fenster).", json!({}), &[]),
     ])
 }
