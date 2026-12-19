@@ -427,6 +427,15 @@ function GraphicParams({ p, info }: { p: ClipPanelProps; info: GraphicInfo }) {
         <span className="prop-label">{name}</span>
         {color ? (
           <ColorPicker value={String(value)} preview={(v) => show(p, { params: { [key]: v } })} commit={set} />
+        ) : typeof fallback === "string" && String(fallback).includes("\n") ? (
+          // Several lines (a credits list): Enter makes a new line, leaving the field sends it.
+          <textarea
+            className="graphic-text"
+            rows={Math.min(12, Math.max(4, String(value).split("\n").length))}
+            defaultValue={String(value)}
+            onBlur={(e) => commit(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && e.ctrlKey && commit(e.currentTarget.value)}
+          />
         ) : (
           <input
             inputMode={typeof fallback === "number" ? "decimal" : "text"}

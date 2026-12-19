@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::model::{Media, MediaKind, Project};
 
-const TEMPLATES: [(&str, &str); 21] = [
+const TEMPLATES: [(&str, &str); 22] = [
     ("titel", include_str!("../graphics/titel.js")),
     ("bauchbinde", include_str!("../graphics/bauchbinde.js")),
     ("wort-fuer-wort", include_str!("../graphics/wort-fuer-wort.js")),
@@ -25,6 +25,7 @@ const TEMPLATES: [(&str, &str); 21] = [
     ("ortsmarke", include_str!("../graphics/ortsmarke.js")),
     ("kinobalken", include_str!("../graphics/kinobalken.js")),
     ("abspann", include_str!("../graphics/abspann.js")),
+    ("kino-abspann", include_str!("../graphics/kino-abspann.js")),
     ("glitch-titel", include_str!("../graphics/glitch-titel.js")),
     ("vorspann", include_str!("../graphics/vorspann.js")),
 ];

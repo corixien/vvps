@@ -104,6 +104,15 @@ pub enum Command {
         end: Option<f64>,
         #[serde(default)]
         ripple: bool,
+        /// Ripple on every unlocked track, not only on the clip's own (also markers and captions).
+        #[serde(default)]
+        ripple_all: bool,
+    },
+    /// Moves everything that starts at or after `at` on all unlocked tracks by `by` seconds
+    /// (negative: earlier, only into free space), with markers, own captions and the range.
+    ShiftAll {
+        at: f64,
+        by: f64,
     },
     Move {
         clip: String,
@@ -118,6 +127,9 @@ pub enum Command {
         clip: String,
         #[serde(default)]
         ripple: bool,
+        /// Closes the gap on every unlocked track.
+        #[serde(default)]
+        ripple_all: bool,
     },
     /// Copies of clips; the earliest of them starts at `at`.
     Paste {
@@ -139,6 +151,13 @@ pub enum Command {
     Slip {
         clip: String,
         offset: f64,
+    },
+    /// Puts a clip at an exact place, with the part of the source it shows (sync of a sound).
+    Align {
+        clip: String,
+        at: f64,
+        offset: f64,
+        duration: Option<f64>,
     },
     /// Moves the cut between a clip and the one before it.
     Roll {
@@ -208,6 +227,17 @@ pub enum Command {
         clip: String,
         effect: String,
         up: bool,
+    },
+    /// Puts the effects of one clip (with their keyframes) on other clips. Sound effects go only
+    /// on clips with sound, picture effects only on clips with a picture.
+    CopyEffects {
+        from: String,
+        to: Vec<String>,
+        /// Removes the effects the target clips had first.
+        #[serde(default)]
+        replace: bool,
+        /// Only these effect ids of the source clip.
+        only: Option<Vec<String>>,
     },
     /// A transition at the start (`side` "in", the default) or end ("out") of a clip. On a cut both
     /// clips show the same one. `offset` -1 to 1 moves it before or after the cut.
@@ -572,6 +602,96 @@ fn shift_from(track: &mut Track, from: u32, by: i64, except: Option<&str>) {
     }
 }
 
+/// Position, old and new version of a clip with new start and end (seconds), not yet put back.
+fn trimmed(project: &Project, clip: &str, start: Option<f64>, end: Option<f64>) -> Result<(usize, usize, Clip, Clip), String> {
+    let fps = project.timeline.fps;
+    let (t, i) = editable(project, clip)?;
+    let old = project.timeline.tracks[t].clips[i].clone();
+    let mut new = old.clone();
+    let new_start = start.map(|s| frames(s, fps)).transpose()?.unwrap_or(old.start);
+    let new_end = end.map(|e| frames(e, fps)).transpose()?.unwrap_or(old.end());
+    if new_end <= new_start {
+        return Err("Ende muss nach dem Anfang liegen".into());
+    }
+    let head = new_start as i64 - old.start as i64;
+    // Pulling the start to the left continues with the speed of the first frame.
+    let skipped = if head >= 0 {
+        old.source_span(head as u32, fps)
+    } else {
+        head as f64 / fps as f64 * old.speed_at(0.0)
+    };
+    new.offset = old.offset + skipped;
+    let length = source_length(project, &old.media)?;
+    if length.is_some() && new.offset < -1e-6 {
+        return Err("davor gibt es kein Material mehr".into());
+    }
+    new.offset = new.offset.max(0.0);
+    new.start = new_start;
+    new.duration = new_end - new_start;
+    let length_now = new.duration as i64;
+    slice_keys(&mut new, head, head + length_now);
+    if head < 0 {
+        for keys in new.keys.values_mut() {
+            for k in keys.iter_mut().filter(|k| k.t > 0) {
+                k.t += (-head) as u32;
+            }
+        }
+    }
+    if let Some(length) = length {
+        let used = new.offset + new.source_span(new.duration, fps);
+        if used > length + 0.5 / fps as f64 * new.speed + 1e-6 {
+            return Err(format!("Quelle ist nur {length:.2}s lang"));
+        }
+    }
+    new.fade_in = new.fade_in.min(new.duration);
+    new.fade_out = new.fade_out.min(new.duration);
+    Ok((t, i, old, new))
+}
+
+/// Moves everything that starts at or after `from` by `by` frames on every unlocked track, with
+/// markers, hand written captions and the range. Clips in `except` stay. Moving earlier must not
+/// run into anything, on no track.
+fn shift_all(project: &mut Project, from: u32, by: i64, except: &[&str]) -> Result<usize, String> {
+    if by == 0 {
+        return Ok(0);
+    }
+    let mut tracks = project.timeline.tracks.clone();
+    let mut moved = 0;
+    for track in tracks.iter_mut().filter(|t| !t.locked) {
+        for c in track.clips.iter_mut().filter(|c| c.start >= from && !except.contains(&c.id.as_str())) {
+            let start = c.start as i64 + by;
+            if start < 0 {
+                return Err("so weit nach vorn geht es nicht, davor ist der Anfang".into());
+            }
+            c.start = start as u32;
+            moved += 1;
+        }
+        sort(track);
+        let clips = &track.clips;
+        if let Some(w) = clips.windows(2).find(|w| w[0].end() > w[1].start) {
+            return Err(format!("auf {} würde Clip {} auf Clip {} rutschen", track.id, w[1].id, w[0].id));
+        }
+    }
+    project.timeline.tracks = tracks;
+    let fps = project.timeline.fps as f64;
+    let tl = &mut project.timeline;
+    let shift = |f: u32| (f as i64 + by).max(0) as u32;
+    for m in tl.markers.iter_mut().filter(|m| m.at >= from) {
+        m.at = shift(m.at);
+    }
+    let (a, d) = (from as f64 / fps, by as f64 / fps);
+    for c in tl.captions.iter_mut().filter(|c| c.media.is_empty() && c.start >= a - 1e-9) {
+        c.start = (c.start + d).max(0.0);
+        c.end = (c.end + d).max(c.start);
+    }
+    for mark in [&mut tl.mark_in, &mut tl.mark_out].into_iter().flatten() {
+        if *mark >= from {
+            *mark = shift(*mark);
+        }
+    }
+    Ok(moved)
+}
+
 /// Removes a stretch of time from markers, hand written captions and the range.
 fn cut_annotations(project: &mut Project, from: u32, to: u32) {
     let fps = project.timeline.fps as f64;
@@ -800,6 +920,9 @@ pub fn label(command: &Command) -> String {
         "SetKeys" | "SetKey" => "Keyframe",
         "RemoveKey" => "Keyframe entfernt",
         "AddEffect" => "Effekt hinzugefügt",
+        "CopyEffects" => "Effekte übertragen",
+        "Align" => "Ton synchronisiert",
+        "ShiftAll" => "Alles dahinter verschoben",
         "SetEffect" => "Effekt geändert",
         "RemoveEffect" => "Effekt entfernt",
         "MoveEffect" => "Effekt verschoben",
@@ -944,47 +1067,44 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             relink(project, at);
             Ok(format!("{} Clip(s) bei {:.2}s geteilt", targets.len(), secs(at)))
         }
-        Command::Trim { clip, start, end, ripple } => {
-            let (t, i) = editable(project, &clip)?;
-            let old = project.timeline.tracks[t].clips[i].clone();
-            let mut new = old.clone();
-            let new_start = start.map(|s| frames(s, fps)).transpose()?.unwrap_or(old.start);
-            let new_end = end.map(|e| frames(e, fps)).transpose()?.unwrap_or(old.end());
-            if new_end <= new_start {
-                return Err("Ende muss nach dem Anfang liegen".into());
-            }
-            let head = new_start as i64 - old.start as i64;
-            // Pulling the start to the left continues with the speed of the first frame.
-            let skipped = if head >= 0 {
-                old.source_span(head as u32, fps)
-            } else {
-                head as f64 / fps as f64 * old.speed_at(0.0)
-            };
-            new.offset = old.offset + skipped;
-            let length = source_length(project, &old.media)?;
-            if length.is_some() && new.offset < -1e-6 {
-                return Err("davor gibt es kein Material mehr".into());
-            }
-            new.offset = new.offset.max(0.0);
-            new.start = new_start;
-            new.duration = new_end - new_start;
-            let length_now = new.duration as i64;
-            slice_keys(&mut new, head, head + length_now);
-            if head < 0 {
-                for keys in new.keys.values_mut() {
-                    for k in keys.iter_mut().filter(|k| k.t > 0) {
-                        k.t += (-head) as u32;
-                    }
+        Command::Trim { clip, start, end, ripple, ripple_all } => {
+            let (t, i, old, mut new) = trimmed(project, &clip, start, end)?;
+            if ripple_all {
+                // The clip keeps its place; clips linked with it that cover the same time are cut
+                // the same way, and everything behind them follows on all tracks.
+                let partners: Vec<String> = match &old.group {
+                    Some(g) => project
+                        .timeline
+                        .tracks
+                        .iter()
+                        .filter(|tr| !tr.locked)
+                        .flat_map(|tr| &tr.clips)
+                        .filter(|c| c.id != old.id && c.group.as_ref() == Some(g) && c.start == old.start && c.end() == old.end())
+                        .map(|c| c.id.clone())
+                        .collect(),
+                    None => Vec::new(),
+                };
+                let mut cut = vec![(t, i, new)];
+                for p in &partners {
+                    let (pt, pi, _, pnew) = trimmed(project, p, start, end)?;
+                    cut.push((pt, pi, pnew));
                 }
-            }
-            if let Some(length) = length {
-                let used = new.offset + new.source_span(new.duration, fps);
-                if used > length + 0.5 / fps as f64 * new.speed + 1e-6 {
-                    return Err(format!("Quelle ist nur {length:.2}s lang"));
+                let delta = cut[0].2.duration as i64 - old.duration as i64;
+                for (ct, ci, mut c) in cut {
+                    c.start = old.start;
+                    project.timeline.tracks[ct].clips[ci] = c;
                 }
+                let mut except: Vec<&str> = partners.iter().map(String::as_str).collect();
+                except.push(&old.id);
+                shift_all(project, old.end(), delta, &except)?;
+                let c = &project.timeline.tracks[t].clips[i];
+                return Ok(format!(
+                    "Clip {clip} läuft jetzt von {:.2}s bis {:.2}s, alles dahinter auf allen Spuren um {:+.2}s verschoben",
+                    secs(c.start),
+                    secs(c.end()),
+                    delta as f64 / fps as f64
+                ));
             }
-            new.fade_in = new.fade_in.min(new.duration);
-            new.fade_out = new.fade_out.min(new.duration);
             let track = &mut project.timeline.tracks[t];
             if ripple {
                 // The clip keeps its place, everything behind it follows.
@@ -1039,8 +1159,27 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             }
             Ok(format!("{count} Clip(s) verschoben"))
         }
-        Command::Delete { clip, ripple } => {
+        Command::Delete { clip, ripple, ripple_all } => {
             let (t, i) = editable(project, &clip)?;
+            if ripple_all {
+                // The time of the clip goes from every track that has nothing else there.
+                let gone = project.timeline.tracks[t].clips.remove(i);
+                let busy = project
+                    .timeline
+                    .tracks
+                    .iter()
+                    .filter(|tr| !tr.locked)
+                    .flat_map(|tr| &tr.clips)
+                    .find(|c| c.start < gone.end() && c.end() > gone.start);
+                if let Some(other) = busy {
+                    return Err(format!(
+                        "Clip {} liegt in derselben Zeit; lösche ihn mit oder nimm cut_range, um die Zeit überall herauszuschneiden",
+                        other.id
+                    ));
+                }
+                shift_all(project, gone.end(), -(gone.duration as i64), &[])?;
+                return Ok(format!("Clip {clip} gelöscht, alles dahinter auf allen Spuren nachgerückt"));
+            }
             let track = &mut project.timeline.tracks[t];
             let gone = track.clips.remove(i);
             if ripple {
@@ -1119,6 +1258,21 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             cut_annotations(project, from, to);
             Ok(format!("{:.2}s bis {:.2}s herausgeschnitten und Lücke geschlossen", secs(from), secs(to)))
         }
+        Command::ShiftAll { at, by } => {
+            if !by.is_finite() || by.abs() > 86_400.0 {
+                return Err(format!("ungültige Verschiebung: {by}"));
+            }
+            let from = frames(at, fps)?;
+            let by = (by * fps as f64).round() as i64;
+            if by == 0 {
+                return Err("by ist kürzer als ein Bild".into());
+            }
+            let moved = shift_all(project, from, by, &[])?;
+            if moved == 0 {
+                return Err(format!("ab {:.2}s beginnt kein Clip", secs(from)));
+            }
+            Ok(format!("{moved} Clip(s) ab {:.2}s auf allen Spuren um {:+.2}s verschoben", secs(from), by as f64 / fps as f64))
+        }
         Command::CloseGap { track, at } => {
             let t = track_index(project, &track)?;
             unlocked(project, t)?;
@@ -1142,6 +1296,30 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             project.timeline.tracks[t].clips[i] = c;
             Ok(format!("Ausschnitt von Clip {clip} verschoben"))
         }
+        Command::Align { clip, at, offset, duration } => {
+            let (t, i) = editable(project, &clip)?;
+            let mut c = project.timeline.tracks[t].clips[i].clone();
+            if !offset.is_finite() || offset < 0.0 {
+                return Err("offset ab 0 Sekunden".into());
+            }
+            c.start = frames(at, fps)?;
+            c.offset = offset;
+            if let Some(d) = duration {
+                c.duration = frames(d, fps)?.max(1);
+            }
+            if let Some(length) = source_length(project, &c.media)? {
+                if offset >= length {
+                    return Err(format!("Quelle ist nur {length:.2}s lang"));
+                }
+            }
+            keep_inside_source(project, &mut c)?;
+            let track = &mut project.timeline.tracks[t];
+            check_free(track, &c)?;
+            let said = format!("Clip {clip} bei {:.2}s, Quelle ab {offset:.3}s", secs(c.start));
+            track.clips[i] = c;
+            sort(track);
+            Ok(said)
+        }
         Command::Roll { clip, at } => {
             let (t, i) = editable(project, &clip)?;
             let at = frames(at, fps)?;
@@ -1157,7 +1335,7 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             let time = secs(at);
             for id in [first, second] {
                 let (start, end) = if id == clip { (Some(time), None) } else { (None, Some(time)) };
-                apply(project, Command::Trim { clip: id, start, end, ripple: false })?;
+                apply(project, Command::Trim { clip: id, start, end, ripple: false, ripple_all: false })?;
             }
             Ok(format!("Schnitt bei {time:.2}s"))
         }
@@ -1384,6 +1562,53 @@ pub fn apply(project: &mut Project, command: Command) -> Result<String, String> 
             let j = if up { i.saturating_sub(1) } else { (i + 1).min(c.effects.len() - 1) };
             c.effects.swap(i, j);
             Ok("Reihenfolge geändert".into())
+        }
+        Command::CopyEffects { from, to, replace, only } => {
+            let (ft, fi) = find(project, &from)?;
+            let source = project.timeline.tracks[ft].clips[fi].clone();
+            let chain: Vec<&Effect> = source
+                .effects
+                .iter()
+                .filter(|e| only.as_ref().is_none_or(|o| o.contains(&e.id)))
+                .collect();
+            if chain.is_empty() {
+                return Err(format!("Clip {from} hat keine Effekte zum Kopieren"));
+            }
+            let mut said = Vec::new();
+            for target in to.iter().filter(|t| **t != from) {
+                let (tt, ti) = editable(project, target)?;
+                let media = project.media(&project.timeline.tracks[tt].clips[ti].media).ok_or("Medium fehlt")?;
+                let sound = media.has_audio || media.kind == MediaKind::Audio;
+                let picture = media.kind != MediaKind::Audio;
+                let mut fresh = Vec::new();
+                for effect in &chain {
+                    let tone = effects::info(&effect.kind)?.group == "ton";
+                    if (tone && sound) || (!tone && picture) {
+                        fresh.push((project.fresh_id("e"), *effect));
+                    }
+                }
+                let c = &mut project.timeline.tracks[tt].clips[ti];
+                if replace {
+                    c.effects.clear();
+                    c.keys.retain(|prop, _| !prop.starts_with("fx:"));
+                }
+                for (id, effect) in &fresh {
+                    c.effects.push(Effect { id: id.clone(), ..(*effect).clone() });
+                    let old = format!("fx:{}.", effect.id);
+                    for (prop, keys) in source.keys.iter().filter(|(p, _)| p.starts_with(&old)) {
+                        // Keyframes stay at the same time after the clip start, as far as the clip is long.
+                        let kept: Vec<Key> = keys.iter().filter(|k| k.t <= c.duration).cloned().collect();
+                        if !kept.is_empty() {
+                            c.keys.insert(format!("fx:{id}.{}", &prop[old.len()..]), kept);
+                        }
+                    }
+                }
+                said.push(format!("{target}: {}", fresh.len()));
+            }
+            if said.is_empty() {
+                return Err("kein anderer Clip als Ziel".into());
+            }
+            Ok(format!("Effekte von {from} kopiert ({})", said.join(", ")))
         }
         Command::SetTransition { clip, transition, duration, offset, side } => {
             let outgoing = match side.as_deref() {
@@ -2206,5 +2431,94 @@ mod tests {
         let (mut p, _) = with_clip(json!({"duration":4}));
         run(&mut p, json!({"cmd":"set_project","fps":60})).unwrap();
         assert_eq!(v1(&p), vec![(0, 240, 0.0)]);
+    }
+
+    /// V1: A 0–4 s and B 4–6 s; above them on the top track C from 6 s; a marker at 5 s.
+    fn three_clips() -> (Project, String, String, String) {
+        let mut p = project();
+        let (top, v1) = (p.timeline.tracks[0].id.clone(), p.timeline.tracks[1].id.clone());
+        run(&mut p, json!({"cmd":"add_clip","media":"v","track":v1,"at":0,"duration":4})).unwrap();
+        run(&mut p, json!({"cmd":"add_clip","media":"v","track":v1,"at":4,"offset":4,"duration":2})).unwrap();
+        run(&mut p, json!({"cmd":"add_clip","media":"v","track":top,"at":6,"duration":1})).unwrap();
+        run(&mut p, json!({"cmd":"add_marker","at":5,"text":"hier"})).unwrap();
+        let a = p.timeline.tracks[1].clips[0].id.clone();
+        let b = p.timeline.tracks[1].clips[1].id.clone();
+        let c = p.timeline.tracks[0].clips[0].id.clone();
+        (p, a, b, c)
+    }
+
+    fn start_of(p: &Project, id: &str) -> u32 {
+        let (t, i) = find(p, id).unwrap();
+        p.timeline.tracks[t].clips[i].start
+    }
+
+    #[test]
+    fn ripple_all_moves_every_track_and_the_markers() {
+        let (mut p, a, b, c) = three_clips();
+        run(&mut p, json!({"cmd":"trim","clip":a,"end":3,"ripple_all":true})).unwrap();
+        assert_eq!((start_of(&p, &a), start_of(&p, &b), start_of(&p, &c)), (0, 90, 150));
+        assert_eq!(p.timeline.markers[0].at, 120);
+        // Longer again: everything goes back.
+        run(&mut p, json!({"cmd":"trim","clip":a,"end":4,"ripple_all":true})).unwrap();
+        assert_eq!((start_of(&p, &b), start_of(&p, &c)), (120, 180));
+    }
+
+    #[test]
+    fn ripple_all_cuts_linked_sound_of_the_same_length_along() {
+        let (mut p, a, _, _) = three_clips();
+        run(&mut p, json!({"cmd":"detach_audio","clip":a})).unwrap();
+        let sound = p.timeline.tracks.iter().find(|t| t.kind == TrackKind::Audio).unwrap().clips[0].id.clone();
+        run(&mut p, json!({"cmd":"trim","clip":a,"end":3.5,"ripple_all":true})).unwrap();
+        let (t, i) = find(&p, &sound).unwrap();
+        assert_eq!(p.timeline.tracks[t].clips[i].end(), 105);
+    }
+
+    #[test]
+    fn shift_all_makes_room_and_refuses_to_overlap() {
+        let (mut p, _, b, c) = three_clips();
+        run(&mut p, json!({"cmd":"shift_all","at":4,"by":1.5})).unwrap();
+        assert_eq!((start_of(&p, &b), start_of(&p, &c)), (165, 225));
+        assert_eq!(p.timeline.markers[0].at, 195);
+        // Back into the free 1.5 s works, further runs into A.
+        assert!(run(&mut p, json!({"cmd":"shift_all","at":5.5,"by":-2})).is_err());
+        run(&mut p, json!({"cmd":"shift_all","at":5.5,"by":-1.5})).unwrap();
+        assert_eq!((start_of(&p, &b), start_of(&p, &c)), (120, 180));
+    }
+
+    #[test]
+    fn delete_ripple_all_closes_the_gap_everywhere_if_nothing_else_is_there() {
+        let (mut p, a, b, c) = three_clips();
+        run(&mut p, json!({"cmd":"delete","clip":b,"ripple_all":true})).unwrap();
+        assert_eq!(start_of(&p, &c), 120);
+        // A shares its time with nothing else either.
+        run(&mut p, json!({"cmd":"delete","clip":a,"ripple_all":true})).unwrap();
+        assert_eq!(start_of(&p, &c), 0);
+    }
+
+    #[test]
+    fn copy_effects_brings_the_chain_with_keyframes() {
+        let (mut p, a, b, _) = three_clips();
+        run(&mut p, json!({"cmd":"add_effect","clip":a,"kind":"mask","params":{"x":0.3}})).unwrap();
+        run(&mut p, json!({"cmd":"add_effect","clip":a,"kind":"loudness"})).unwrap();
+        let mask = p.timeline.tracks[1].clips[0].effects[0].id.clone();
+        run(&mut p, json!({"cmd":"set_keys","clip":a,"prop":format!("fx:{mask}.y"),"keys":[{"at":0,"value":0.2},{"at":1,"value":0.8}]})).unwrap();
+        run(&mut p, json!({"cmd":"copy_effects","from":a,"to":[b]})).unwrap();
+        let target = &p.timeline.tracks[1].clips[1];
+        assert_eq!(target.effects.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["mask", "loudness"]);
+        assert_ne!(target.effects[0].id, mask);
+        assert_eq!(target.effects[0].params["x"], json!(0.3));
+        assert_eq!(target.keys[&format!("fx:{}.y", target.effects[0].id)].len(), 2);
+        // Replacing leaves only the copied ones.
+        run(&mut p, json!({"cmd":"copy_effects","from":a,"to":[b],"replace":true,"only":[mask]})).unwrap();
+        assert_eq!(p.timeline.tracks[1].clips[1].effects.len(), 1);
+    }
+
+    #[test]
+    fn align_places_a_clip_with_its_source() {
+        let (mut p, _, b, _) = three_clips();
+        run(&mut p, json!({"cmd":"align","clip":b,"at":7,"offset":1.25,"duration":1})).unwrap();
+        let (t, i) = find(&p, &b).unwrap();
+        let clip = &p.timeline.tracks[t].clips[i];
+        assert_eq!((clip.start, clip.duration, clip.offset), (210, 30, 1.25));
     }
 }

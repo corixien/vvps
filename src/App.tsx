@@ -104,6 +104,8 @@ export function App() {
   const startOpen = useRef(false);
   const notes = useRef(0);
   const clipboard = useRef<{ track: string; clip: Clip }[]>([]);
+  /** The clip whose effects were copied last. */
+  const effectSource = useRef<string | null>(null);
   startOpen.current = start;
 
   const project = state?.project;
@@ -490,6 +492,70 @@ export function App() {
     const list = [...chosen].sort((a, b) => b.clip.start - a.clip.start);
     void run(...list.map(({ clip }) => ({ cmd: "delete", clip: clip.id, ripple }))).then((done) => done && setSelected([]));
   };
+  /** EBU R128 of the finished mix: the marked range or the whole film. */
+  const measureLoudness = async () => {
+    setMessage("Messe die Lautheit der Tonmischung …");
+    const m = (await call("measure_loudness", {})) as
+      | { from: number; to: number; integrated: number; range: number; peak: number; loudest: number; loudestAt: number; verdict: string; clipping: boolean }
+      | undefined;
+    if (!m) return;
+    setMessage("");
+    const n = (v: number) => String(v).replace(".", ",");
+    await confirm(`Lautheit: ${n(m.integrated)} LUFS`, {
+      ok: "OK",
+      text:
+        `${n(m.from)} s bis ${n(m.to)} s · ${m.verdict}. ` +
+        `True Peak ${n(m.peak)} dBTP${m.clipping ? " (zu hoch, unter -1 bleiben)" : ""}, ` +
+        `Lautheitsumfang ${n(m.range)} LU, lauteste 3 s ${n(m.loudest)} LUFS ab ${n(m.loudestAt)} s. ` +
+        `Ziel: YouTube -14 bis -16 LUFS, Fernsehen -23. Anheben mit dem Effekt Lautheit.`,
+    });
+  };
+  /** Lines a separately recorded sound up with the camera sound of the other chosen clip. */
+  const syncTarget = (clip: Clip) =>
+    allClips.find(({ clip: c }) => c.id !== clip.id && selected.includes(c.id) && project?.media.find((m) => m.id === c.media)?.kind === "video" && project?.media.find((m) => m.id === c.media)?.hasAudio)?.clip;
+  const syncSound = async (clip: Clip, muteCamera: boolean) => {
+    const to = syncTarget(clip);
+    if (!to) return setMessage("Den Tonclip und den Videoclip mit Kameraton zusammen wählen (Strg+Klick).");
+    setMessage("Vergleiche die Tonspuren …");
+    const said = await call("sync_audio", { clip: clip.id, to: to.id, muteCamera });
+    if (said !== undefined) setMessage(String(said));
+  };
+  const copyEffects = (clip: Clip | undefined = primary?.clip) => {
+    if (!clip) return;
+    if (!clip.effects.length) return setMessage("Dieser Clip hat keine Effekte.");
+    effectSource.current = clip.id;
+    setMessage(`${clip.effects.length} Effekt(e) kopiert. Clips wählen und mit Strg+Alt+V einfügen.`);
+  };
+  const pasteEffects = (replace = false, targets = selected) => {
+    const from = effectSource.current;
+    if (!from) return setMessage("Erst die Effekte eines Clips kopieren (Strg+Alt+C).");
+    const to = targets.filter((id) => id !== from);
+    if (!to.length) return setMessage("Erst die Clips wählen, die die Effekte bekommen sollen.");
+    void run({ cmd: "copy_effects", from, to, replace });
+  };
+  /** Deletes and closes the gap on all tracks; linked clips of the same time go in one step. */
+  const removeEverywhere = () => {
+    if (!chosen.length) return;
+    const list = [...chosen].sort((a, b) => b.clip.start - a.clip.start);
+    const commands: ({ cmd: string } & Record<string, unknown>)[] = [];
+    list.forEach(({ clip }, i) => {
+      const last = list.findLastIndex(({ clip: c }) => c.start === clip.start && clipEnd(c) === clipEnd(clip));
+      commands.push({ cmd: "delete", clip: clip.id, ...(i === last ? { ripple_all: true } : {}) });
+    });
+    void run(...commands).then((done) => done && setSelected([]));
+  };
+  /** Moves everything from a point on, on all tracks; asks how far. */
+  const shiftEverything = async (from = frameRef.current) => {
+    const answer = await ask(`Alles ab ${(from / fps).toFixed(2).replace(".", ",")} s verschieben`, {
+      value: "1",
+      ok: "Verschieben",
+      text: "Sekunden, auf allen nicht gesperrten Spuren samt Anmerkungen und Untertiteln. Negativ rückt nach vorn, nur in freien Platz.",
+    });
+    if (answer === null) return;
+    const by = Number(answer.replace(",", "."));
+    if (!Number.isFinite(by) || by === 0) return setMessage("Bitte eine Zahl in Sekunden eingeben, zum Beispiel 1,5 oder -0,5.");
+    void run({ cmd: "shift_all", at: from / fps, by });
+  };
   const copy = () => {
     if (chosen.length) clipboard.current = chosen.map(({ clip, track }) => ({ track: track.id, clip }));
   };
@@ -681,6 +747,11 @@ export function App() {
     split,
     delete: () => remove(false),
     rippleDelete: () => remove(true),
+    rippleDeleteAll: removeEverywhere,
+    copyEffects: () => copyEffects(),
+    loudness: () => void measureLoudness(),
+    pasteEffects: () => pasteEffects(),
+    shiftAll: () => void shiftEverything(),
     addAdjustment: () => void addAdjustment(),
     trimStart: () => trimHere("start"),
     trimEnd: () => trimHere("end"),
@@ -791,10 +862,15 @@ export function App() {
       { label: "Ausschneiden", keys: k("cut"), run: () => (copy(), remove(false)) },
       { label: "Kopieren", keys: k("copy"), run: copy },
       { label: "Duplizieren", keys: k("duplicate"), run: duplicate },
+      { label: "Effekte kopieren", keys: k("copyEffects"), disabled: !clip.effects.length, run: () => copyEffects(clip) },
+      { label: "Effekte einfügen", keys: k("pasteEffects"), disabled: !effectSource.current, run: () => pasteEffects(false, labelTargets(clip)) },
+      { label: "Effekte ersetzen", disabled: !effectSource.current, run: () => pasteEffects(true, labelTargets(clip)) },
       { label: "Gruppieren", keys: k("group"), disabled: selected.length < 2, run: group },
       { label: "Gruppe auflösen", keys: k("ungroup"), disabled: !clip.group, run: ungroup },
       { label: "Löschen", keys: k("delete"), danger: true, run: () => remove(false) },
       { label: "Löschen und Lücke schließen", keys: k("rippleDelete"), danger: true, run: () => remove(true) },
+      { label: "Löschen und auf allen Spuren nachrücken", keys: k("rippleDeleteAll"), danger: true, run: removeEverywhere },
+      { label: "Alles ab Clipanfang verschieben …", run: () => void shiftEverything(clip.start) },
       ...beatItems(clip, media),
       "line",
       { heading: "Farbe" },
@@ -808,6 +884,12 @@ export function App() {
           }),
       },
       "line",
+      ...(track.kind === "audio" || media?.kind === "audio"
+        ? ([
+            { label: "Ton zum Bild synchronisieren", disabled: !syncTarget(clip), run: () => void syncSound(clip, false) },
+            { label: "Synchronisieren, Kameraton stumm", disabled: !syncTarget(clip), run: () => void syncSound(clip, true) },
+          ] satisfies Item[])
+        : []),
       {
         label: "Ton auf eigene Spur legen",
         disabled: !(track.kind === "video" && media?.hasAudio),
@@ -823,6 +905,7 @@ export function App() {
     { label: "Einfügen", keys: k("paste"), disabled: !clipboard.current.length, run: () => void paste(at / fps) },
     { label: "Lücke hier schließen", disabled: !track.clips.some((c) => c.start > at), run: () => void run({ cmd: "close_gap", track: track.id, at: at / fps }) },
     { label: "Anmerkung hier setzen …", run: () => void marker(at / fps) },
+    { label: "Alles ab hier verschieben …", run: () => void shiftEverything(at) },
     "line",
     { label: "Videospur hinzufügen", run: () => void run({ cmd: "add_track", kind: "video" }) },
     { label: "Tonspur hinzufügen", run: () => void run({ cmd: "add_track", kind: "audio" }) },
@@ -931,12 +1014,15 @@ export function App() {
               { label: "Gruppe auflösen", keys: k("ungroup"), disabled: !chosen.some((c) => c.clip.group), run: ungroup },
               { label: "Löschen", keys: k("delete"), disabled: !chosen.length, run: () => remove(false) },
               { label: "Löschen und Lücke schließen", keys: k("rippleDelete"), disabled: !chosen.length, run: () => remove(true) },
+              { label: "Löschen und auf allen Spuren nachrücken", keys: k("rippleDeleteAll"), disabled: !chosen.length, run: removeEverywhere },
+              { label: "Alles ab Abspielposition verschieben …", keys: k("shiftAll"), disabled: length === 0, run: () => void shiftEverything() },
               "line",
               { label: "Anfang bis hier kürzen und nachrücken", keys: k("trimStart"), run: () => trimHere("start") },
               { label: "Ende bis hier kürzen und nachrücken", keys: k("trimEnd"), run: () => trimHere("end") },
               { label: "Markierten Bereich herausschneiden", keys: k("extractRange"), disabled: project.markIn === null && project.markOut === null, run: () => cutMarked(false) },
               { label: "Markierten Bereich leeren (Lücke bleibt)", keys: k("liftRange"), disabled: project.markIn === null && project.markOut === null, run: () => cutMarked(true) },
               "line",
+              { label: "Lautheit messen (LUFS)", keys: k("loudness"), disabled: length === 0, run: () => void measureLoudness() },
               { label: "Anmerkung setzen …", keys: k("marker"), run: () => void marker() },
               { label: "Bereich aufheben", keys: k("clearRange"), disabled: project.markIn === null && project.markOut === null, run: () => void run({ cmd: "set_range", clear: true }) },
               ...(state.history.undo.length

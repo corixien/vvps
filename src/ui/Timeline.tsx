@@ -221,6 +221,7 @@ export function Timeline(p: Props) {
     const origin = { x: e.clientX, y: e.clientY };
     let next: Drag | null = null;
     let ripple = false;
+    let rippleAll = false;
     let roll = false;
     drag(
       e,
@@ -228,7 +229,9 @@ export function Timeline(p: Props) {
         if (!next && Math.abs(m.clientX - origin.x) < 4 && !(mode === "move" && Math.abs(m.clientY - origin.y) > 8)) return;
         const delta = Math.round(((m.clientX - origin.x) / zoom) * fps);
         ripple = m.shiftKey;
-        roll = m.ctrlKey && mode === "start";
+        // Umschalt+Strg: everything behind follows on all tracks.
+        rippleAll = m.shiftKey && m.ctrlKey;
+        roll = m.ctrlKey && !m.shiftKey && mode === "start";
         let moved: number;
         let to = track.id;
         if (mode === "move") {
@@ -264,8 +267,12 @@ export function Timeline(p: Props) {
           return;
         }
         const at = (f: number) => f / fps;
+        // The core cuts linked clips of the same length along, so one command does it.
+        const edge = mode === "start" ? { start: at(clip.start + done.delta) } : { end: at(clipEnd(clip) + done.delta) };
         const commands =
-          mode === "move"
+          rippleAll && (mode === "start" || mode === "end")
+            ? [{ cmd: "trim", clip: clip.id, ...edge, ripple_all: true }]
+            : mode === "move"
             ? ids.length === 1
               ? [{ cmd: "move", clip: clip.id, at: at(clip.start + done.delta), track: done.track }]
               : [{ cmd: "move_many", moves: moving.map((c) => ({ clip: c.id, at: at(c.start + done.delta), ...(c.id === clip.id ? { track: done.track } : {}) })) }]

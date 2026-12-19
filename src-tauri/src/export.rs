@@ -195,6 +195,33 @@ fn twice(mut step: impl FnMut() -> Result<(), String>) -> Result<(), String> {
     }
 }
 
+/// Mixes the project's sound from `from` to `to` seconds like the export does and measures it.
+pub fn loudness(project: &Project, dir: &Path, from: f64, to: f64) -> Result<media::Loudness, String> {
+    let (inputs, graph) = audio::graph(project, dir, from, to, 0).ok_or("in diesem Abschnitt ist kein Ton")?;
+    let work = dir.join(".vvps");
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let (mix, script) = (work.join("measure.wav"), work.join("measure-audio.filter"));
+    std::fs::write(&script, graph).map_err(|e| e.to_string())?;
+    let length = to - from;
+    twice(|| {
+        let mut command = tool("ffmpeg");
+        command.args(["-v", "error", "-y", "-progress", "pipe:1"]);
+        for input in &inputs {
+            command.args(["-i", input]);
+        }
+        command.arg("-/filter_complex").arg(&script).args(["-map", "[a]", "-t"]).arg(format!("{length:.6}"));
+        command.args(["-c:a", "pcm_s16le"]).arg(&mix);
+        media::run_watched(command, length, &|_| {})
+    })?;
+    let measured = media::loudness(&mix);
+    let _ = std::fs::remove_file(&mix);
+    let _ = std::fs::remove_file(&script);
+    measured.map(|mut m| {
+        m.loudest_at += from;
+        m
+    })
+}
+
 /// Writes the final file from the silent `picture` and the project's sound. The sound is mixed
 /// into a file of its own first and joined afterwards: two plain steps instead of one large one
 /// that once got stuck, and each of them is watched and tried again if it stops moving.

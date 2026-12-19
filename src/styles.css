@@ -363,6 +363,15 @@ aside.claude { grid-area: claude; min-height: 0; min-width: 0; background: var(-
 .handles circle.nwse { cursor: nwse-resize; }
 .handles circle.nesw { cursor: nesw-resize; }
 .handles circle.rotate { cursor: grab; }
+/* Masks of the selected clip, drawn and moved right in the picture. */
+.mask-handles .outline { fill: rgba(255, 184, 77, 0.06); stroke: #ffb84d; stroke-width: 1.5; stroke-dasharray: 6 4; cursor: move; }
+.mask-handles line { stroke: #ffb84d; }
+.mask-handles rect.grip { fill: #fff; stroke: #ffb84d; stroke-width: 1.5; }
+.mask-handles rect.grip.nwse { cursor: nwse-resize; }
+.mask-handles rect.grip.nesw { cursor: nesw-resize; }
+.mask-handles rect.grip.ew { cursor: ew-resize; }
+.mask-handles rect.grip.ns { cursor: ns-resize; }
+.mask-handles circle.rotate { fill: #fff; stroke: #ffb84d; stroke-width: 1.5; cursor: grab; }
 .empty { position: relative; color: #aab4c2; max-width: 34ch; text-align: center; padding: 16px; pointer-events: none; }
 .claude-did {
   position: absolute;
@@ -412,6 +421,7 @@ aside.claude { grid-area: claude; min-height: 0; min-width: 0; background: var(-
 .prop > .select, .prop > .segmented, .prop > input, .prop > .file { grid-column: span 2; }
 .prop > .swatch { justify-self: start; }
 .prop.wide > .select, .prop.wide > .segmented, .prop.wide > input, .prop.wide > .file { grid-column: auto; }
+.prop.wide > textarea.graphic-text { grid-column: 1 / -1; width: 100%; resize: vertical; font: inherit; font-size: 12px; line-height: 1.45; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: inherit; }
 .prop-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
 button.prop-label { background: transparent; padding: 2px 0; justify-content: flex-start; color: var(--text); }
 button.prop-label:hover:not(:disabled) { background: transparent; color: var(--accent); }

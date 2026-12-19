@@ -279,6 +279,16 @@ pub fn cancel_transcribe() {
 }
 
 #[tauri::command]
+pub async fn measure_loudness(app: AppHandle, from: Option<f64>, to: Option<f64>) -> Result<Value, String> {
+    editor::loudness(&app, from, to)
+}
+
+#[tauri::command]
+pub async fn sync_audio(app: AppHandle, clip: String, to: String, mute_camera: bool) -> Result<String, String> {
+    editor::sync_audio(&app, &clip, &to, mute_camera)
+}
+
+#[tauri::command]
 pub async fn freeze_frame(app: AppHandle, clip: String, at: f64, seconds: f64) -> Result<String, String> {
     editor::freeze_frame(&app, &clip, at, seconds)
 }

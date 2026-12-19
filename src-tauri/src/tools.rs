@@ -324,6 +324,25 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             start();
             did(editor::reverse_clip(app, string("clip")?)?)
         }
+        "measure_loudness" => {
+            let m = editor::loudness(app, number("from"), number("to"))?;
+            text(format!(
+                "{:.2}s bis {:.2}s: integriert {} LUFS ({}), Lautheitsumfang {} LU, True Peak {} dBTP{}, lauteste 3 s {} LUFS ab {}s",
+                m["from"].as_f64().unwrap_or(0.0),
+                m["to"].as_f64().unwrap_or(0.0),
+                m["integrated"],
+                m["verdict"].as_str().unwrap_or_default(),
+                m["range"],
+                m["peak"],
+                if m["clipping"].as_bool() == Some(true) { " (zu hoch, über -1)" } else { "" },
+                m["loudest"],
+                m["loudestAt"]
+            ))
+        }
+        "sync_audio" => {
+            start();
+            did(editor::sync_audio(app, string("clip")?, string("to")?, args["mute_camera"].as_bool().unwrap_or(false))?)
+        }
         "undo" => {
             start();
             text(format!("{} Schritt(e) zurückgenommen", editor::history(app, false, steps())?))

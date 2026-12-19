@@ -399,6 +399,48 @@ fn number_after(line: &str, label: &str) -> Option<f64> {
     line.split(label).nth(1)?.split_whitespace().next()?.parse().ok()
 }
 
+/// Loudness after EBU R128 of a sound file.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Loudness {
+    /// Integrated loudness over the whole file, LUFS.
+    pub integrated: f64,
+    /// Loudness range, LU.
+    pub range: f64,
+    /// True peak, dBTP.
+    pub peak: f64,
+    /// Loudest 3 seconds (short-term), LUFS, and where they start in seconds.
+    pub loudest: f64,
+    pub loudest_at: f64,
+}
+
+/// Measures a whole sound file with ffmpeg's ebur128.
+pub fn loudness(source: &Path) -> Result<Loudness, String> {
+    let mut command = tool("ffmpeg");
+    // The values every 100 ms are only written at log level verbose.
+    command.args(["-hide_banner", "-nostats", "-v", "verbose", "-i"]).arg(source);
+    command.args(["-vn", "-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-"]);
+    let text = log(command)?;
+    let (mut loudest, mut loudest_at) = (f64::NEG_INFINITY, 0.0);
+    for line in text.lines().filter(|l| l.contains(" S:") && l.contains(" t:")) {
+        if let (Some(t), Some(s)) = (number_after(line, " t:"), number_after(line, " S:")) {
+            if s > loudest {
+                // A short-term value covers the 3 s before its time stamp.
+                (loudest, loudest_at) = (s, (t - 3.0).max(0.0));
+            }
+        }
+    }
+    let summary = text.rsplit("Summary:").next().ok_or("ffmpeg hat keine Lautheit gemeldet")?;
+    let field = |label: &str| summary.lines().find_map(|l| number_after(l, label));
+    let integrated = field("I:").ok_or("ffmpeg hat keine Lautheit gemeldet")?;
+    Ok(Loudness {
+        integrated,
+        range: field("LRA:").unwrap_or(0.0),
+        peak: field("Peak:").unwrap_or(f64::NEG_INFINITY),
+        loudest: if loudest.is_finite() { loudest } else { integrated },
+        loudest_at,
+    })
+}
+
 /// Average loudness in dB of a stretch of the file.
 pub fn mean_volume(source: &str, from: f64, duration: f64) -> Result<f64, String> {
     let mut command = tool("ffmpeg");

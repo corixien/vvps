@@ -20,6 +20,7 @@ mod pty;
 mod session;
 mod speech;
 mod store;
+mod sync;
 mod tools;
 mod web;
 
@@ -217,6 +218,8 @@ fn main() {
             api::library_open,
             api::credits,
             api::freeze_frame,
+            api::measure_loudness,
+            api::sync_audio,
             api::reverse_clip,
             api::relink_media,
             api::remove_media,

@@ -679,6 +679,8 @@ fn call(app: &AppHandle, command: &str, a: &Value, raw: &[u8], head: &Head, clie
         "credits" => Ok(json!(api::credits(app_handle()))),
         "freeze_frame" => json_of(block_on(api::freeze_frame(app_handle(), get(a, "clip")?, get(a, "at")?, get(a, "seconds")?))),
         "reverse_clip" => json_of(block_on(api::reverse_clip(app_handle(), get(a, "clip")?))),
+        "measure_loudness" => block_on(api::measure_loudness(app_handle(), get(a, "from")?, get(a, "to")?)),
+        "sync_audio" => json_of(block_on(api::sync_audio(app_handle(), get(a, "clip")?, get(a, "to")?, get::<Option<bool>>(a, "muteCamera")?.unwrap_or(false)))),
         "relink_media" => json_of(block_on(api::relink_media(app_handle(), get(a, "media")?, get(a, "path")?))),
         "remove_media" => json_of(api::remove_media(app_handle(), get(a, "media")?)),
         "import_lut" => json_of(api::import_lut(app_handle(), get(a, "path")?)),

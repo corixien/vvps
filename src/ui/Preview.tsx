@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { boundsKey, isMeasuring, knownBounds, middles, request, type Rect } from "../engine/bounds";
 import { fitSize } from "../engine/compositor";
 import { commandsFor, type Draft } from "../engine/draft";
+import { effectInfo } from "../engine/effects";
+import { valueAt } from "../engine/keyframes";
 import { layersAt, timecode, viewsOf, type View } from "../engine/timeline";
 import { run } from "../core";
 import type { Project } from "../types";
@@ -115,6 +117,60 @@ function boxOf(project: Project, view: View, drawn: Rect | null = null): Box {
     mx,
     my,
   };
+}
+
+/** A mask effect of a clip as it lies in the picture, in project pixels. */
+interface MaskBox {
+  id: string;
+  ellipse: boolean;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  /** Angle of the clip plus the mask's own angle. */
+  angle: number;
+  /** Size of the clip's whole picture, the unit of the mask's values. */
+  dw: number;
+  dh: number;
+  /** Angle of the clip, and the mask's values right now. */
+  clipAngle: number;
+  values: { x: number; y: number; width: number; height: number; rotation: number };
+}
+
+/** The masks of a clip: their values are shares of the clip's own picture, before it is placed. */
+function masksOf(project: Project, view: View, frame: number): MaskBox[] {
+  const { width: W, height: H } = project;
+  const { media, look, clip } = view;
+  const [sw, sh] = media.kind === "graphic" || !media.width ? [W, H] : [media.width, media.height];
+  const [w, h] = fitSize(look.fit, sw, sh, W, H);
+  const [dw, dh] = [w * look.scale, h * look.scale];
+  const a = (look.rotation * Math.PI) / 180;
+  const [qx, qy] = [W / 2 + look.x * W, H / 2 + look.y * H];
+  const local = Math.min(clip.duration, Math.max(0, frame - clip.start));
+  const info = effectInfo("mask");
+  return clip.effects
+    .filter((e) => e.on && e.kind === "mask")
+    .map((e) => {
+      const at = (key: string) => {
+        const base = Number(e.params[key] ?? info.params.find((p) => p.key === key)?.default ?? 0);
+        return valueAt(clip.keys[`fx:${e.id}.${key}`], local, base);
+      };
+      const values = { x: at("x"), y: at("y"), width: at("width"), height: at("height"), rotation: at("rotation") };
+      const [mx, my] = [(values.x - 0.5) * dw, (values.y - 0.5) * dh];
+      return {
+        id: e.id,
+        ellipse: at("shape") >= 0.5,
+        cx: qx + mx * Math.cos(a) - my * Math.sin(a),
+        cy: qy + mx * Math.sin(a) + my * Math.cos(a),
+        w: Math.max(1, values.width * dw),
+        h: Math.max(1, values.height * dh),
+        angle: look.rotation + values.rotation,
+        dw,
+        dh,
+        clipAngle: look.rotation,
+        values,
+      };
+    });
 }
 
 const inside = (box: Box, x: number, y: number) => {
@@ -301,6 +357,54 @@ export function Preview(p: Props) {
     );
   };
 
+  /** Moving, sizing and turning a mask in the picture: shown live, sent as one change. */
+  const maskDrag = (e: React.PointerEvent, view: View, mask: MaskBox, mode: "move" | "size" | "rotate", sx = 0, sy = 0) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const start = point(e);
+    const v = mask.values;
+    const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+    const round = (x: number) => Math.round(x * 10000) / 10000;
+    let change: Record<string, number> | null = null;
+    drag(
+      e,
+      (m) => {
+        const now = point(m);
+        if (mode === "move") {
+          const a = (mask.clipAngle * Math.PI) / 180;
+          const [dx, dy] = [now.x - start.x, now.y - start.y];
+          const [lx, ly] = [dx * Math.cos(a) + dy * Math.sin(a), -dx * Math.sin(a) + dy * Math.cos(a)];
+          change = { x: round(clamp(v.x + lx / mask.dw, 0, 1)), y: round(clamp(v.y + ly / mask.dh, 0, 1)) };
+        } else if (mode === "size") {
+          const a = (mask.angle * Math.PI) / 180;
+          const [dx, dy] = [now.x - mask.cx, now.y - mask.cy];
+          let [px, py] = [Math.abs(dx * Math.cos(a) + dy * Math.sin(a)), Math.abs(-dx * Math.sin(a) + dy * Math.cos(a))];
+          if (m.shiftKey && sx && sy) {
+            // Umschalt keeps the shape.
+            const k = Math.max(px / (mask.w / 2), py / (mask.h / 2));
+            [px, py] = [(mask.w / 2) * k, (mask.h / 2) * k];
+          }
+          change = {};
+          if (sx) change.width = round(clamp((2 * px) / mask.dw, 0.005, 2));
+          if (sy) change.height = round(clamp((2 * py) / mask.dh, 0.005, 2));
+        } else {
+          const angle = (q: DOMPoint) => (Math.atan2(q.y - mask.cy, q.x - mask.cx) * 180) / Math.PI;
+          let next = v.rotation + angle(now) - angle(start);
+          next = ((((next + 180) % 360) + 360) % 360) - 180;
+          if (m.shiftKey) next = Math.round(next / 15) * 15;
+          change = { rotation: Math.round(next * 10) / 10 };
+        }
+        p.setDraft({ clip: view.clip.id, effect: { id: mask.id, params: change } });
+      },
+      () => {
+        if (change && Object.keys(change).length) {
+          void run(...commandsFor(view.clip, { effect: { id: mask.id, params: change } }, frame, fps)).finally(() => p.setDraft(null));
+        } else p.setDraft(null);
+      },
+    );
+  };
+  const masks = box && active ? masksOf(project, active, frame) : [];
+
   const pick = (e: React.PointerEvent) => {
     if (e.button !== 0 || playing) return;
     const at = point(e);
@@ -366,6 +470,39 @@ export function Preview(p: Props) {
               )}
             </g>
           )}
+          {active &&
+            masks.map((m) => {
+              const grip = (sx: number, sy: number, cls: string) => (
+                <rect
+                  key={`${sx}${sy}`}
+                  className={`grip ${cls}`}
+                  x={(sx * m.w) / 2 - r * 0.8}
+                  y={(sy * m.h) / 2 - r * 0.8}
+                  width={r * 1.6}
+                  height={r * 1.6}
+                  onPointerDown={(e) => maskDrag(e, active, m, "size", sx, sy)}
+                />
+              );
+              return (
+                <g key={m.id} transform={`translate(${m.cx} ${m.cy}) rotate(${m.angle})`} className="mask-handles">
+                  {m.ellipse ? (
+                    <ellipse className="outline" rx={m.w / 2} ry={m.h / 2} onPointerDown={(e) => maskDrag(e, active, m, "move")} />
+                  ) : (
+                    <rect className="outline" x={-m.w / 2} y={-m.h / 2} width={m.w} height={m.h} onPointerDown={(e) => maskDrag(e, active, m, "move")} />
+                  )}
+                  <line x1={0} y1={-m.h / 2} x2={0} y2={-m.h / 2 - r * 3} />
+                  <circle className="rotate" cx={0} cy={-m.h / 2 - r * 3} r={r * 0.8} onPointerDown={(e) => maskDrag(e, active, m, "rotate")} />
+                  {grip(-1, -1, "nwse")}
+                  {grip(1, 1, "nwse")}
+                  {grip(1, -1, "nesw")}
+                  {grip(-1, 1, "nesw")}
+                  {grip(1, 0, "ew")}
+                  {grip(-1, 0, "ew")}
+                  {grip(0, 1, "ns")}
+                  {grip(0, -1, "ns")}
+                </g>
+              );
+            })}
         </svg>
         {fullscreen && (
           <button type="button" className="exit-full" data-tip="Vollbild beenden (Esc)" aria-label="Vollbild beenden" onClick={() => void document.exitFullscreen()}>

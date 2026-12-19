@@ -872,6 +872,42 @@ fn whole_edges(mut r: Range, pad: f64, end: f64) -> Range {
 /// Leftovers shorter than this are not worth a clip of their own, in seconds.
 const STUB: f64 = 0.3;
 
+/// Loudness of the finished sound (all tracks, like the export) from `from` to `to` seconds;
+/// without them the whole timeline or the marked range.
+pub fn loudness(app: &AppHandle, from: Option<f64>, to: Option<f64>) -> Result<Value, String> {
+    let (project, dir) = {
+        let editor = editor(app);
+        let store = lock(&editor.store);
+        (store.project.clone(), store.dir.clone())
+    };
+    let fps = project.timeline.fps as f64;
+    let tl = &project.timeline;
+    let length = tl.tracks.iter().flat_map(|t| &t.clips).map(|c| c.end()).max().unwrap_or(0) as f64 / fps;
+    let from = from.or(tl.mark_in.map(|f| f as f64 / fps)).unwrap_or(0.0).clamp(0.0, length);
+    let to = to.or(tl.mark_out.map(|f| f as f64 / fps)).unwrap_or(length).clamp(from, length);
+    if to - from < 0.5 {
+        return Err("zum Messen mindestens eine halbe Sekunde Ton".into());
+    }
+    let m = export::loudness(&project, &dir, from, to)?;
+    let verdict = match m.integrated {
+        i if i > -9.0 => "sehr laut, eher zu laut",
+        i if i >= -15.0 => "laut, passt für Shorts und Reels (um -14)",
+        i if i >= -20.0 => "passt für YouTube und Video (-14 bis -18)",
+        i if i >= -26.0 => "leise, passt für Fernsehen (-23) oder Film",
+        _ => "sehr leise",
+    };
+    Ok(json!({
+        "from": from, "to": to,
+        "integrated": (m.integrated * 10.0).round() / 10.0,
+        "range": (m.range * 10.0).round() / 10.0,
+        "peak": (m.peak * 10.0).round() / 10.0,
+        "loudest": (m.loudest * 10.0).round() / 10.0,
+        "loudestAt": (m.loudest_at * 100.0).round() / 100.0,
+        "verdict": verdict,
+        "clipping": m.peak > -1.0,
+    }))
+}
+
 /// Pauses worth cutting: `pad` seconds of quiet stay on both sides.
 pub fn find_pauses(app: &AppHandle, track: &str, min: f64, pad: f64, threshold: Option<f64>) -> Result<Vec<Range>, String> {
     let project = lock(&editor(app).store).project.clone();
@@ -1108,6 +1144,66 @@ pub fn freeze_frame(app: &AppHandle, clip: &str, at: f64, seconds: f64) -> Resul
     }
     publish(app);
     Ok(format!("Standbild bei {at:.2}s eingefügt"))
+}
+
+/// Lines up the separately recorded sound `clip` with the camera sound of the video clip `to`:
+/// the sound clip then lies under the video and covers it. `mute_camera` turns the camera sound off.
+pub fn sync_audio(app: &AppHandle, clip: &str, to: &str, mute_camera: bool) -> Result<String, String> {
+    let (_, _, sound, sound_media, fps) = clip_and_source(app, clip)?;
+    let (_, _, camera, camera_media, _) = clip_and_source(app, to)?;
+    if !camera_media.has_audio {
+        return Err(format!("Clip {to} hat keinen Ton zum Vergleichen"));
+    }
+    if !(sound_media.has_audio || sound_media.kind == MediaKind::Audio) {
+        return Err(format!("Clip {clip} hat keinen Ton"));
+    }
+    if (camera.speed - 1.0).abs() > 1e-6 || (sound.speed - 1.0).abs() > 1e-6 || camera.keys.contains_key("speed") {
+        return Err("Sync geht nur bei normalem Tempo (speed 1)".into());
+    }
+    let fps_f = fps as f64;
+    let found = crate::sync::find(&camera_media.path, camera.offset, camera.duration as f64 / fps_f, &sound_media.path, sound_media.duration)?;
+    let (mut at, mut offset) = (camera.start as f64 / fps_f, found.other_at);
+    if offset < 0.0 {
+        at -= offset;
+        offset = 0.0;
+    }
+    let duration = camera.end() as f64 / fps_f - at;
+    if duration <= 0.0 {
+        return Err("der Ton beginnt erst nach dem Ende des Videoclips".into());
+    }
+    let mut commands = vec![Command::Align { clip: clip.into(), at, offset, duration: Some(duration) }];
+    if mute_camera {
+        commands.push(Command::SetClip {
+            clip: to.into(),
+            volume: Some(0.0),
+            opacity: None, scale: None, x: None, y: None, rotation: None, speed: None, brightness: None,
+            contrast: None, saturation: None, crop_left: None, crop_top: None, crop_right: None,
+            crop_bottom: None, pan: None, blend: None, fit: None, fade_in: None, fade_out: None, params: None,
+        });
+    }
+    {
+        let editor = editor(app);
+        let mut store = lock(&editor.store);
+        store.change_as("Ton synchronisiert", |project| {
+            for command in commands {
+                apply(project, command)?;
+            }
+            Ok(String::new())
+        })?;
+    }
+    publish(app);
+    let sure = if found.certainty >= 1.4 {
+        "eindeutig"
+    } else if found.certainty >= 1.15 {
+        "wahrscheinlich, bitte anhören"
+    } else {
+        "unsicher, bitte anhören und mit slip nachstellen"
+    };
+    Ok(format!(
+        "Ton {clip} liegt jetzt ab {at:.3}s unter {to} (Quelle ab {offset:.3}s). Treffer: {sure} ({:.2}).{}",
+        found.certainty,
+        if mute_camera { " Kameraton stumm." } else { "" }
+    ))
 }
 
 /// Replaces a clip's material with a copy that runs backwards.
