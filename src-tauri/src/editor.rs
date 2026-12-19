@@ -1513,3 +1513,257 @@ mod pause_tests {
         assert_eq!((inside.from, inside.to), (5.0, 6.0));
     }
 }
+
+/// What a motion track drives.
+pub struct TrackOrder {
+    /// The video clip whose picture is followed.
+    pub clip: String,
+    /// Mask effect that should move along (default: the first mask, if nothing else is asked).
+    pub mask: Option<String>,
+    /// Area to follow (centre x, y, width, height relative to the source picture) instead of the mask.
+    pub area: Option<[f64; 4]>,
+    /// Timeline seconds where the area is right (default: start of the clip).
+    pub at: Option<f64>,
+    /// Also follow the size (closer, further away).
+    pub scale: bool,
+    /// Other clips (titles, graphics, pictures) that are pinned to the moving point.
+    pub follow: Vec<String>,
+    /// Steady the clip itself on the point: 0 holds it still, more seconds only smooth the shake.
+    pub stabilize: Option<f64>,
+}
+
+/// Value of a picture property `local` frames into a clip, with its keyframes.
+fn look_at(clip: &crate::model::Clip, prop: &str, local: f64) -> f64 {
+    let base = match prop {
+        "x" => clip.x,
+        "y" => clip.y,
+        "scale" => clip.scale,
+        "rotation" => clip.rotation,
+        _ => 0.0,
+    };
+    crate::anim::value_at(clip.keys.get(prop).map_or(&[], Vec::as_slice), local, base)
+}
+
+/// Mask value at a frame, with its keyframes.
+fn mask_at(clip: &crate::model::Clip, effect: &crate::model::Effect, key: &str, local: f64) -> f64 {
+    let default = crate::effects::info("mask").ok().and_then(|i| i.param(key).ok()).and_then(|p| p.default.as_f64()).unwrap_or(0.0);
+    let base = effect.params.get(key).and_then(Value::as_f64).unwrap_or(default);
+    crate::anim::value_at(clip.keys.get(&format!("fx:{}.{key}", effect.id)).map_or(&[], Vec::as_slice), local, base)
+}
+
+/// The size the source is drawn at (before the clip's own scale), like `fitSize` in the compositor.
+fn fitted(fit: crate::model::Fit, sw: f64, sh: f64, w: f64, h: f64) -> (f64, f64) {
+    let factor = match fit {
+        crate::model::Fit::Cover => (w / sw).max(h / sh),
+        crate::model::Fit::Contain => (w / sw).min(h / sh),
+    };
+    (sw * factor, sh * factor)
+}
+
+/// Where a point of the source picture (0 to 1) lands in the frame (pixels), `local` frames into the clip;
+/// `zoom` scales the clip on top of its own scale.
+fn on_screen(clip: &crate::model::Clip, source: (f64, f64), frame: (f64, f64), local: f64, u: f64, v: f64) -> (f64, f64, f64, f64) {
+    let (w, h) = fitted(clip.fit, source.0, source.1, frame.0, frame.1);
+    let s = look_at(clip, "scale", local);
+    let a = look_at(clip, "rotation", local).to_radians();
+    let (mx, my) = ((u - 0.5) * w * s, (v - 0.5) * h * s);
+    let (rx, ry) = (mx * a.cos() - my * a.sin(), mx * a.sin() + my * a.cos());
+    let (qx, qy) = (frame.0 / 2.0 + look_at(clip, "x", local) * frame.0, frame.1 / 2.0 + look_at(clip, "y", local) * frame.1);
+    (qx + rx, qy + ry, rx, ry)
+}
+
+/// Keys for a curve given per frame, thinned to where it bends by more than `tolerance`.
+fn track_keys(values: &[(usize, f64)], tolerance: f64, fps: f64) -> Vec<crate::commands::KeyInput> {
+    crate::track::simplify(values, tolerance)
+        .into_iter()
+        .map(|i| crate::commands::KeyInput { at: values[i].0 as f64 / fps, value: values[i].1, ease: crate::anim::Ease::Linear, bezier: None })
+        .collect()
+}
+
+/// Follows a patch of a video clip and moves a mask, other clips or the clip itself with it.
+pub fn track_motion(app: &AppHandle, order: TrackOrder) -> Result<String, String> {
+    let (_, _, clip, source, fps) = clip_and_source(app, &order.clip)?;
+    if source.kind != MediaKind::Video || source.width == 0 {
+        return Err("Verfolgen geht nur bei Videoclips".into());
+    }
+    if clip.keys.contains_key("speed") {
+        return Err("Verfolgen geht nicht bei Tempo-Keyframes".into());
+    }
+    if clip.duration as usize > crate::track::MAX_FRAMES {
+        return Err("höchstens 2 Minuten am Stück verfolgen, bitte den Clip vorher teilen".into());
+    }
+    let fps_f = fps as f64;
+    let at = order.at.map_or(0, |s| ((s * fps_f).round() as i64 - clip.start as i64).clamp(0, clip.duration as i64 - 1) as usize);
+    let mask = match &order.mask {
+        Some(id) => Some(clip.effects.iter().find(|e| &e.id == id && e.kind == "mask").ok_or_else(|| format!("Maske {id} hat der Clip nicht"))?.clone()),
+        None if order.follow.is_empty() && order.stabilize.is_none() => clip.effects.iter().find(|e| e.kind == "mask").cloned(),
+        None => None,
+    };
+    let area = match (order.area, &mask) {
+        (Some(area), _) => area,
+        (None, Some(m)) => {
+            let t = at as f64;
+            [mask_at(&clip, m, "x", t), mask_at(&clip, m, "y", t), mask_at(&clip, m, "width", t), mask_at(&clip, m, "height", t)]
+        }
+        (None, None) => return Err("Welcher Bereich? Eine Maske auf den Clip legen oder area angeben".into()),
+    };
+    if area.iter().any(|v| !v.is_finite()) || area[2] <= 0.0 || area[3] <= 0.0 {
+        return Err("area: Mitte x, y und Breite, Höhe (0 bis 1)".into());
+    }
+    let aspect = source.width as f64 / source.height.max(1) as f64;
+    let frames = crate::track::frames(&source.path, clip.offset, clip.duration as usize, fps_f, clip.speed, aspect)?;
+    let tracked = crate::track::track(&frames, at, area, order.scale)?;
+    let spots: Vec<(usize, crate::track::Spot)> = tracked.spots.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s))).collect();
+    let (first, last) = (spots[0].0, spots[spots.len() - 1].0);
+    let tolerance = 0.35 / frames[0].w as f64;
+
+    let mut commands = Vec::new();
+    let mut did = Vec::new();
+    let mut new_mask = false;
+    let editor = editor(app);
+    let mut store = lock(&editor.store);
+    let frame = (store.project.timeline.width as f64, store.project.timeline.height as f64);
+    let size = (source.width as f64, source.height as f64);
+    if let Some(m) = &mask {
+        let curve = |f: &dyn Fn(&crate::track::Spot) -> f64| spots.iter().map(|(i, s)| (*i, f(s))).collect::<Vec<_>>();
+        commands.push(Command::SetKeys { clip: clip.id.clone(), prop: format!("fx:{}.x", m.id), keys: track_keys(&curve(&|s| s.x), tolerance, fps_f) });
+        commands.push(Command::SetKeys { clip: clip.id.clone(), prop: format!("fx:{}.y", m.id), keys: track_keys(&curve(&|s| s.y), tolerance, fps_f) });
+        if order.scale {
+            for key in ["width", "height"] {
+                let base = mask_at(&clip, m, key, at as f64);
+                commands.push(Command::SetKeys { clip: clip.id.clone(), prop: format!("fx:{}.{key}", m.id), keys: track_keys(&curve(&|s| s.scale * base), tolerance, fps_f) });
+            }
+        }
+        did.push(format!("Maske {} folgt", m.id));
+    } else if order.area.is_some() && order.follow.is_empty() && order.stabilize.is_none() {
+        new_mask = true;
+    }
+    for id in &order.follow {
+        let target = store
+            .project
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .find(|c| &c.id == id)
+            .ok_or_else(|| format!("Clip {id} gibt es nicht"))?
+            .clone();
+        if target.id == clip.id {
+            return Err("ein Clip kann sich nicht selbst folgen, dafür stabilize".into());
+        }
+        // Frames of the timeline both share, in the range that was followed.
+        let range: Vec<&(usize, crate::track::Spot)> = spots
+            .iter()
+            .filter(|(i, _)| {
+                let f = clip.start + *i as u32;
+                f >= target.start && f < target.end()
+            })
+            .collect();
+        let Some(&&(anchor, anchor_spot)) = range.iter().min_by_key(|(i, _)| (*i as i64 - at as i64).abs()) else {
+            return Err(format!("Clip {id} liegt nicht in der verfolgten Zeit"));
+        };
+        let local = |i: usize| (clip.start + i as u32 - target.start) as usize;
+        let (px, py, ..) = on_screen(&clip, size, frame, anchor as f64, anchor_spot.x, anchor_spot.y);
+        let (dx, dy) = (look_at(&target, "x", local(anchor) as f64) - (px / frame.0 - 0.5), look_at(&target, "y", local(anchor) as f64) - (py / frame.1 - 0.5));
+        let (mut xs, mut ys, mut ss) = (Vec::new(), Vec::new(), Vec::new());
+        let base_scale = look_at(&target, "scale", local(anchor) as f64);
+        for &&(i, s) in &range {
+            let (px, py, ..) = on_screen(&clip, size, frame, i as f64, s.x, s.y);
+            xs.push((local(i), px / frame.0 - 0.5 + dx));
+            ys.push((local(i), py / frame.1 - 0.5 + dy));
+            ss.push((local(i), base_scale * s.scale / anchor_spot.scale));
+        }
+        let tol = 0.5 / frame.0;
+        commands.push(Command::SetKeys { clip: id.clone(), prop: "x".into(), keys: track_keys(&xs, tol, fps_f) });
+        commands.push(Command::SetKeys { clip: id.clone(), prop: "y".into(), keys: track_keys(&ys, tol, fps_f) });
+        if order.scale {
+            commands.push(Command::SetKeys { clip: id.clone(), prop: "scale".into(), keys: track_keys(&ss, 0.002, fps_f) });
+        }
+        did.push(format!("{} folgt", crate::commands::clip_name(&store.project, id)));
+    }
+    if let Some(calm) = order.stabilize {
+        // Steadying replaces the clip's own movement, so doing it twice does not add up.
+        let mut clip = clip.clone();
+        for prop in ["x", "y", "scale"] {
+            clip.keys.remove(prop);
+        }
+        let points: Vec<(f64, f64)> = spots.iter().map(|(i, s)| { let p = on_screen(&clip, size, frame, *i as f64, s.x, s.y); (p.0, p.1) }).collect();
+        let width = (calm.max(0.0) * fps_f).round() as usize;
+        let (goal_x, goal_y) = if width == 0 {
+            let anchor = spots.iter().position(|(i, _)| *i == at).unwrap_or(0);
+            (vec![points[anchor].0; points.len()], vec![points[anchor].1; points.len()])
+        } else {
+            (crate::track::smooth(&points.iter().map(|p| p.0).collect::<Vec<_>>(), width), crate::track::smooth(&points.iter().map(|p| p.1).collect::<Vec<_>>(), width))
+        };
+        // Enlarge just enough that the moved picture still covers the frame.
+        let reach = points.iter().zip(goal_x.iter().zip(&goal_y)).fold(0.0f64, |m, (p, (gx, gy))| m.max(((gx - p.0) / frame.0).abs()).max(((gy - p.1) / frame.1).abs()));
+        let zoom = (1.0 + 2.0 * reach + 0.01).min(1.6);
+        let (mut xs, mut ys, mut ss) = (Vec::new(), Vec::new(), Vec::new());
+        for (k, (i, s)) in spots.iter().enumerate() {
+            let (_, _, rx, ry) = on_screen(&clip, size, frame, *i as f64, s.x, s.y);
+            xs.push((*i, (goal_x[k] - zoom * rx - frame.0 / 2.0) / frame.0));
+            ys.push((*i, (goal_y[k] - zoom * ry - frame.1 / 2.0) / frame.1));
+            ss.push((*i, look_at(&clip, "scale", *i as f64) * zoom));
+        }
+        let tol = 0.5 / frame.0;
+        commands.push(Command::SetKeys { clip: clip.id.clone(), prop: "x".into(), keys: track_keys(&xs, tol, fps_f) });
+        commands.push(Command::SetKeys { clip: clip.id.clone(), prop: "y".into(), keys: track_keys(&ys, tol, fps_f) });
+        commands.push(Command::SetKeys { clip: clip.id.clone(), prop: "scale".into(), keys: track_keys(&ss, 0.001, fps_f) });
+        did.push(format!("Bild {} ({:.0} % größer)", if width == 0 { "steht fest" } else { "beruhigt" }, (zoom - 1.0) * 100.0));
+    }
+    let clip_id = clip.id.clone();
+    store.change_as("Bewegung verfolgt", |project| {
+        if new_mask {
+            let mut params = serde_json::Map::new();
+            for (key, v) in ["x", "y", "width", "height"].iter().zip(area) {
+                params.insert(key.to_string(), json!(v));
+            }
+            apply(project, Command::AddEffect { clip: clip_id.clone(), kind: "mask".into(), params })?;
+            let id = project
+                .timeline
+                .tracks
+                .iter()
+                .flat_map(|t| t.clips.iter())
+                .find(|c| c.id == clip_id)
+                .and_then(|c| c.effects.last())
+                .map(|e| e.id.clone())
+                .ok_or("Maske fehlt")?;
+            for (key, pick) in [("x", 0), ("y", 1)] {
+                let values: Vec<(usize, f64)> = spots.iter().map(|(i, s)| (*i, if pick == 0 { s.x } else { s.y })).collect();
+                apply(project, Command::SetKeys { clip: clip_id.clone(), prop: format!("fx:{id}.{key}"), keys: track_keys(&values, tolerance, fps_f) })?;
+            }
+            if order.scale {
+                for (key, base) in [("width", area[2]), ("height", area[3])] {
+                    let values: Vec<(usize, f64)> = spots.iter().map(|(i, s)| (*i, s.scale * base)).collect();
+                    apply(project, Command::SetKeys { clip: clip_id.clone(), prop: format!("fx:{id}.{key}"), keys: track_keys(&values, tolerance, fps_f) })?;
+                }
+            }
+        }
+        for command in commands {
+            apply(project, command)?;
+        }
+        Ok(String::new())
+    })?;
+    drop(store);
+    publish(app);
+    if new_mask {
+        did.push("neue Maske folgt".into());
+    }
+    let secs = |i: usize| (clip.start as f64 + i as f64) / fps_f;
+    let mean = spots.iter().map(|(_, s)| s.score).sum::<f64>() / spots.len() as f64;
+    let mut out = format!(
+        "Verfolgt von {:.2}s bis {:.2}s ({} Bilder, Übereinstimmung im Schnitt {:.0} %). {}.",
+        secs(first),
+        secs(last + 1),
+        spots.len(),
+        mean * 100.0,
+        did.join(", ")
+    );
+    if let Some(i) = tracked.lost_before {
+        out.push_str(&format!(" Vor {:.2}s verloren (verdeckt oder zu schnell).", secs(i + 1)));
+    }
+    if let Some(i) = tracked.lost_after {
+        out.push_str(&format!(" Ab {:.2}s verloren (verdeckt oder zu schnell): dort neu ansetzen mit at.", secs(i)));
+    }
+    Ok(out)
+}

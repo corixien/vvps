@@ -21,6 +21,7 @@ mod session;
 mod speech;
 mod store;
 mod sync;
+mod track;
 mod tools;
 mod web;
 
@@ -220,6 +221,7 @@ fn main() {
             api::freeze_frame,
             api::measure_loudness,
             api::sync_audio,
+            api::track_motion,
             api::reverse_clip,
             api::relink_media,
             api::remove_media,

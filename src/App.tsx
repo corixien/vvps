@@ -26,7 +26,7 @@ import { MEDIA_EXTENSIONS, MediaPanel } from "./ui/MediaPanel";
 import { Menu, type Item } from "./ui/Menu";
 import { PausePanel } from "./ui/PausePanel";
 import { ask, confirm, Popups } from "./ui/Popups";
-import { Preview, previewSize, type Quality } from "./ui/Preview";
+import { Preview, previewSize, type AreaPick, type Quality } from "./ui/Preview";
 import { ShortcutsDialog } from "./ui/ShortcutsDialog";
 import { StartPage } from "./ui/StartPage";
 import { Terminal } from "./ui/Terminal";
@@ -520,6 +520,53 @@ export function App() {
     const said = await call("sync_audio", { clip: clip.id, to: to.id, muteCamera });
     if (said !== undefined) setMessage(String(said));
   };
+  const [picking, setPicking] = useState<AreaPick | null>(null);
+  /** Follows a patch of a video clip; `at` is the frame where the mask or area is right. */
+  const trackMotion = async (clip: Clip, at: number, args: Record<string, unknown>) => {
+    setMessage("Verfolge die Bewegung …");
+    const said = await call("track_motion", { clip: clip.id, at: at / fps, ...args });
+    if (said !== undefined) setMessage(String(said));
+  };
+  /** Lets the human draw the area to follow right in the picture. */
+  const pickArea = (clip: Clip, hint: string, then: (area: [number, number, number, number], at: number) => void) => {
+    if (!(clip.start <= frame && frame < clipEnd(clip))) seek(clip.start);
+    selectIds([clip.id]);
+    setPicking({
+      clip: clip.id,
+      hint,
+      done: (area, at) => {
+        setPicking(null);
+        then(area, at);
+      },
+      cancel: () => setPicking(null),
+    });
+  };
+  const motionItems = (clip: Clip, media: Media | undefined): Item[] => {
+    if (media?.kind !== "video") return [];
+    const at = clip.start <= frame && frame < clipEnd(clip) ? frame : clip.start;
+    const hasMask = clip.effects.some((e) => e.kind === "mask");
+    const others = selected.filter((id) => id !== clip.id);
+    return [
+      "line",
+      { heading: "Bewegung verfolgen" },
+      { label: "Maske mitbewegen", disabled: !hasMask, run: () => void trackMotion(clip, at, {}) },
+      { label: "Maske mitbewegen, auch die Größe", disabled: !hasMask, run: () => void trackMotion(clip, at, { scale: true }) },
+      {
+        label: "Neue Maske auf einen bewegten Bereich …",
+        run: () => pickArea(clip, "Bereich aufziehen, den die Maske verfolgen soll", (area, f) => void trackMotion(clip, f, { area })),
+      },
+      {
+        label: `Gewählte Clips anheften (${others.length}) …`,
+        disabled: !others.length,
+        run: () => {
+          const follow = others;
+          pickArea(clip, "Den Punkt aufziehen, an dem die Clips kleben sollen", (area, f) => void trackMotion(clip, f, { area, follow }));
+        },
+      },
+      { label: "Wackeln beruhigen …", run: () => pickArea(clip, "Einen ruhigen Bereich mit Kanten aufziehen (Hintergrund)", (area, f) => void trackMotion(clip, f, { area, stabilize: 1 })) },
+      { label: "Bild festhalten wie auf dem Stativ …", run: () => pickArea(clip, "Den Bereich aufziehen, der stillstehen soll", (area, f) => void trackMotion(clip, f, { area, stabilize: 0 })) },
+    ];
+  };
   const copyEffects = (clip: Clip | undefined = primary?.clip) => {
     if (!clip) return;
     if (!clip.effects.length) return setMessage("Dieser Clip hat keine Effekte.");
@@ -872,6 +919,7 @@ export function App() {
       { label: "Löschen und auf allen Spuren nachrücken", keys: k("rippleDeleteAll"), danger: true, run: removeEverywhere },
       { label: "Alles ab Clipanfang verschieben …", run: () => void shiftEverything(clip.start) },
       ...beatItems(clip, media),
+      ...motionItems(clip, media),
       "line",
       { heading: "Farbe" },
       ...CLIP_COLORS.map((c): Item => ({ label: c.name, color: c.hex, checked: clip.color === c.hex, run: () => void run({ cmd: "set_label", clips: labelTargets(clip), color: c.hex }) })),
@@ -1200,6 +1248,7 @@ export function App() {
               empty={length === 0}
               note={note}
               levels={() => player.current?.levels() ?? [0, 0]}
+              picking={picking}
             />
             {showCurves && primary && (
               <>

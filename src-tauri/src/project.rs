@@ -53,6 +53,8 @@ Nutze sie, wenn ein Video Musik oder Effekte braucht, und sage am Ende kurz, wen
 const FIRST_INSTRUCTIONS: &str = include_str!("../templates/CLAUDE.v1.md");
 /// The second version, replaced in the same way.
 const SECOND_INSTRUCTIONS: &str = include_str!("../templates/CLAUDE.v2.md");
+/// The third version, replaced in the same way.
+const THIRD_INSTRUCTIONS: &str = include_str!("../templates/CLAUDE.v3.md");
 
 fn untouched(path: &Path, old: &str) -> bool {
     let clean = |t: &str| t.replace("\r\n", "\n");
@@ -68,7 +70,7 @@ pub fn prepare(dir: &Path, port: u16, token: &str) -> Result<(), String> {
     }
     for (name, content) in FILES {
         let path = dir.join(name);
-        let outdated = (name == "CLAUDE.md" && [FIRST_INSTRUCTIONS, SECOND_INSTRUCTIONS].iter().any(|old| untouched(&path, old)))
+        let outdated = (name == "CLAUDE.md" && [FIRST_INSTRUCTIONS, SECOND_INSTRUCTIONS, THIRD_INSTRUCTIONS].iter().any(|old| untouched(&path, old)))
             || OLDER.iter().any(|(file, old)| *file == name && untouched(&path, old));
         if !path.exists() || outdated {
             write(&path, content)?;

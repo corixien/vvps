@@ -339,6 +339,29 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
                 m["loudestAt"]
             ))
         }
+        "track_motion" => {
+            start();
+            let area = match &args["area"] {
+                Value::Object(a) => {
+                    let get = |k: &str| a.get(k).and_then(Value::as_f64).ok_or_else(|| format!("area.{k}: eine Zahl"));
+                    Some([get("x")?, get("y")?, get("width")?, get("height")?])
+                }
+                _ => None,
+            };
+            let follow = args["follow"].as_array().map(|l| l.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
+            did(editor::track_motion(
+                app,
+                editor::TrackOrder {
+                    clip: string("clip")?.to_string(),
+                    mask: args["mask"].as_str().map(String::from),
+                    area,
+                    at: number("at"),
+                    scale: args["scale"].as_bool().unwrap_or(false),
+                    follow,
+                    stabilize: number("stabilize"),
+                },
+            )?)
+        }
         "sync_audio" => {
             start();
             did(editor::sync_audio(app, string("clip")?, string("to")?, args["mute_camera"].as_bool().unwrap_or(false))?)

@@ -137,15 +137,28 @@ interface MaskBox {
   values: { x: number; y: number; width: number; height: number; rotation: number };
 }
 
-/** The masks of a clip: their values are shares of the clip's own picture, before it is placed. */
-function masksOf(project: Project, view: View, frame: number): MaskBox[] {
+/** How the clip's whole picture lies in the frame: its size, angle and centre. */
+function placement(project: Project, view: View) {
   const { width: W, height: H } = project;
-  const { media, look, clip } = view;
+  const { media, look } = view;
   const [sw, sh] = media.kind === "graphic" || !media.width ? [W, H] : [media.width, media.height];
   const [w, h] = fitSize(look.fit, sw, sh, W, H);
-  const [dw, dh] = [w * look.scale, h * look.scale];
-  const a = (look.rotation * Math.PI) / 180;
-  const [qx, qy] = [W / 2 + look.x * W, H / 2 + look.y * H];
+  return { dw: w * look.scale, dh: h * look.scale, a: (look.rotation * Math.PI) / 180, qx: W / 2 + look.x * W, qy: H / 2 + look.y * H };
+}
+
+/** An area in the frame (project pixels) as centre and size relative to the clip's own picture. */
+function areaInPicture(project: Project, view: View, x0: number, y0: number, x1: number, y1: number): [number, number, number, number] {
+  const { dw, dh, a, qx, qy } = placement(project, view);
+  const [cx, cy] = [(x0 + x1) / 2 - qx, (y0 + y1) / 2 - qy];
+  const [lx, ly] = [cx * Math.cos(a) + cy * Math.sin(a), -cx * Math.sin(a) + cy * Math.cos(a)];
+  const r = (v: number) => Math.round(v * 10000) / 10000;
+  return [r(lx / dw + 0.5), r(ly / dh + 0.5), r(Math.abs(x1 - x0) / dw), r(Math.abs(y1 - y0) / dh)];
+}
+
+/** The masks of a clip: their values are shares of the clip's own picture, before it is placed. */
+function masksOf(project: Project, view: View, frame: number): MaskBox[] {
+  const { clip, look } = view;
+  const { dw, dh, a, qx, qy } = placement(project, view);
   const local = Math.min(clip.duration, Math.max(0, frame - clip.start));
   const info = effectInfo("mask");
   return clip.effects
@@ -204,6 +217,16 @@ interface Props {
   note: { id: number; text: string } | null;
   /** Current level of the left and right channel. */
   levels: () => [number, number];
+  /** Waiting for an area to be drawn on a clip (for motion tracking). */
+  picking: AreaPick | null;
+}
+
+export interface AreaPick {
+  clip: string;
+  hint: string;
+  /** Centre x, y and width, height relative to the clip's picture. */
+  done: (area: [number, number, number, number], frame: number) => void;
+  cancel: () => void;
 }
 
 /** Two thin bars for the sound that is playing right now; they fall back softly. */
@@ -405,6 +428,39 @@ export function Preview(p: Props) {
   };
   const masks = box && active ? masksOf(project, active, frame) : [];
 
+  const [area, setArea] = useState<[number, number, number, number] | null>(null);
+  const picking = p.picking;
+  const pickView = picking ? views.find((v) => v.clip.id === picking.clip) : undefined;
+  useEffect(() => {
+    if (!picking) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      picking.cancel();
+    };
+    addEventListener("keydown", key, true);
+    return () => removeEventListener("keydown", key, true);
+  }, [picking]);
+  const drawArea = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    if (e.button !== 0 || !picking) return;
+    if (!pickView) return picking.cancel();
+    const start = point(e);
+    let now = start;
+    drag(
+      e,
+      (m) => {
+        now = point(m);
+        setArea([start.x, start.y, now.x, now.y]);
+      },
+      () => {
+        setArea(null);
+        if (Math.abs(now.x - start.x) < 8 || Math.abs(now.y - start.y) < 8) return picking.cancel();
+        picking.done(areaInPicture(project, pickView, start.x, start.y, now.x, now.y), frame);
+      },
+    );
+  };
+
   const pick = (e: React.PointerEvent) => {
     if (e.button !== 0 || playing) return;
     const at = point(e);
@@ -503,7 +559,16 @@ export function Preview(p: Props) {
                 </g>
               );
             })}
+          {picking && (
+            <g className="area-pick">
+              <rect className="catch" x={0} y={0} width={W} height={H} onPointerDown={drawArea} />
+              {area && (
+                <rect className="area" x={Math.min(area[0], area[2])} y={Math.min(area[1], area[3])} width={Math.abs(area[2] - area[0])} height={Math.abs(area[3] - area[1])} />
+              )}
+            </g>
+          )}
         </svg>
+        {picking && <p className="pick-hint">{pickView ? picking.hint : "Zur Stelle im Clip spulen, an der der Bereich zu sehen ist."} (Esc bricht ab)</p>}
         {fullscreen && (
           <button type="button" className="exit-full" data-tip="Vollbild beenden (Esc)" aria-label="Vollbild beenden" onClick={() => void document.exitFullscreen()}>
             <Close size={14} /> Beenden

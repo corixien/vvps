@@ -289,6 +289,21 @@ pub async fn sync_audio(app: AppHandle, clip: String, to: String, mute_camera: b
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn track_motion(
+    app: AppHandle,
+    clip: String,
+    mask: Option<String>,
+    area: Option<[f64; 4]>,
+    at: Option<f64>,
+    scale: Option<bool>,
+    follow: Option<Vec<String>>,
+    stabilize: Option<f64>,
+) -> Result<String, String> {
+    editor::track_motion(&app, editor::TrackOrder { clip, mask, area, at, scale: scale.unwrap_or(false), follow: follow.unwrap_or_default(), stabilize })
+}
+
+#[tauri::command]
 pub async fn freeze_frame(app: AppHandle, clip: String, at: f64, seconds: f64) -> Result<String, String> {
     editor::freeze_frame(&app, &clip, at, seconds)
 }

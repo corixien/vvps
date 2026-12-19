@@ -14,7 +14,7 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 - `src-tauri/src/web.rs` – derselbe Editor als Seite im Browser: HTTP auf 127.0.0.1 (Befehle `/api/<name>`, Ereignisse `/poll`,
   Dateien `/file`, Oberfläche, `/mcp`); `src/platform.ts` ist die einzige Stelle, die Tauri oder HTTP wählt
 - `anim.rs` Keyframes, `captions.rs` Untertitel, `speech.rs` whisper.cpp, `audio.rs` Tonmischung,
-  `beats.rs` Takterkennung, `sync.rs` Ton-Sync (gesondertes Mikro an Kameraton, Lautstärkeverlauf vergleichen), `library.rs` Sound- und Musikbibliothek (Index, Messung, Suche, Openverse, Grundstock),
+  `beats.rs` Takterkennung, `sync.rs` Ton-Sync (gesondertes Mikro an Kameraton, Lautstärkeverlauf vergleichen), `track.rs` Bewegungsverfolgung (Vorlage per Kreuzkorrelation auf kleinen Graubildern; Masken, angeheftete Clips, Stabilisieren in `editor::track_motion`), `library.rs` Sound- und Musikbibliothek (Index, Messung, Suche, Openverse, Grundstock),
   `export.rs` Formate, `session.rs` Claude-Gespräch je Projekt
 - `src-tauri/templates/` – CLAUDE.md und Skills, die in jedes Videoprojekt geschrieben werden
 - `src-tauri/graphics/` – Grafik-Vorlagen; `graphics.rs` legt sie in jedes Projekt

@@ -372,6 +372,12 @@ aside.claude { grid-area: claude; min-height: 0; min-width: 0; background: var(-
 .mask-handles rect.grip.ew { cursor: ew-resize; }
 .mask-handles rect.grip.ns { cursor: ns-resize; }
 .mask-handles circle.rotate { fill: #fff; stroke: #ffb84d; stroke-width: 1.5; cursor: grab; }
+.area-pick .catch { fill: transparent; cursor: crosshair; pointer-events: all; }
+.area-pick .area { fill: rgba(255, 153, 0, 0.12); stroke: #ffb84d; stroke-width: 2; stroke-dasharray: 8 6; pointer-events: none; }
+.pick-hint {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 12px;
+  background: rgba(15, 22, 32, 0.85); color: #f3f6f9; border-radius: 8px; font-size: 12.5px; pointer-events: none;
+}
 .empty { position: relative; color: #aab4c2; max-width: 34ch; text-align: center; padding: 16px; pointer-events: none; }
 .claude-did {
   position: absolute;

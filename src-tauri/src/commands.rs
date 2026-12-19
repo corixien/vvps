@@ -778,7 +778,7 @@ fn replaced(text: &str, find: &str, replace: &str) -> Option<String> {
 }
 
 /// How a clip is called in the history and in messages to the human.
-fn clip_name(project: &Project, id: &str) -> String {
+pub fn clip_name(project: &Project, id: &str) -> String {
     let Some(clip) = project.timeline.tracks.iter().flat_map(|t| &t.clips).find(|c| c.id == id) else { return "Clip".into() };
     if let Some(label) = clip.label.as_ref().filter(|l| !l.is_empty()) {
         return label.clone();

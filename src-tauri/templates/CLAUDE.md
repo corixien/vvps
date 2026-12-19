@@ -22,6 +22,8 @@ deiner Änderungen sofort in Vorschau und Timeline und kann selbst eingreifen.
   Menschen zuerst, ob du eigene Motion Graphics anpassen sollst.
 - Zoom, Kamerafahrt, Ein- und Ausfliegen: Keyframes (`set_keys`). Look, Greenscreen, Masken, Ton:
   `add_effect` (`list_effects`).
+- Etwas soll einer Bewegung im Bild folgen (Maske, Verpixeln, Titel am Objekt, Verwackeln beruhigen):
+  `track_motion`.
 - Untertitel: `transcribe`, dann `get_transcript`. Sprechpausen: `find_pauses` oder `cut_pauses`.
 - Liegt eine `AUFTRAG.md` im Ordner, beschreibt sie, was der Mensch will.
 - Marker sind Arbeitsaufträge. Erledigte mit `update_marker` und `done: true` abhaken.
