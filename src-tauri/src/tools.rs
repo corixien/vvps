@@ -511,6 +511,11 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             did(format!("Neues Projekt {name} angelegt. Ordner: {dir} (mit medien, exports, grafiken, CLAUDE.md und Skills{}). Arbeitest du im Chat und steht der Name noch nicht fest, erst nach rename_project das Arbeitsverzeichnis dorthin wechseln (Windows kann einen Ordner nicht umbenennen, in dem ein Programm arbeitet). Danach Skill planung (read_guide name planung).", if args["brief"].as_str().is_some_and(|b| !b.trim().is_empty()) { ", AUFTRAG.md" } else { "" }))
         }
         "read_guide" => text(guide(app, args["name"].as_str())?),
+        "blank_project" => {
+            start();
+            editor::blank_project(app)?;
+            did("Leeres Startprojekt offen (namenlos, nicht unter Videos\\VVPS gespeichert). Für das echte Video new_project, zum Weiterarbeiten open_project.".into())
+        }
         "rename_project" => {
             // In the window Claude runs in the project folder: renaming it would end this very Claude.
             if lock(&editor_state.terminal).is_some() {

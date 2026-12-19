@@ -18,6 +18,10 @@ Gleichzeitig:
 
 - Still im Hintergrund VVPS finden oder starten und die Seite öffnen (Technik 1 bis 4). Der Mensch
   muss davon nichts wissen; fragen musst du nur einmal, beim ersten Verbinden der Werkzeuge.
+- Lief VVPS schon, **vor dem Öffnen der Seite** `blank_project` aufrufen: dann zeigt der Editor ein
+  leeres, namenloses Projekt statt des zuletzt benutzten Videos. Nur weglassen, wenn der Mensch schon
+  gesagt hat, dass er an einem bestimmten Projekt weiterarbeiten will. Frisch gestartet ist es von
+  selbst leer.
 - Den Menschen begrüßen und um alles auf einmal bitten:
   „Beschreib mir dein Video: worum es geht, wofür es ist und wo dein Material liegt (Ordner oder
   Dateien). Hast du schon ein Drehbuch, Storyboard oder Notizen, gib sie mir mit: als Datei, Foto oder Text.“
@@ -152,8 +156,8 @@ Zwei Instanzen auf demselben Projekt gibt es nicht, die zweite wird abgelehnt.
 
 ## 2. Starten ohne Fenster
 
-Nur wenn es nicht läuft. Ohne Angabe öffnet VVPS das zuletzt benutzte Projekt; ein neues Video legst
-du danach mit `new_project` an.
+Nur wenn es nicht läuft. Ohne Angabe beginnt VVPS mit einem leeren, namenlosen Startprojekt (nicht
+gespeichert, nicht in `list_projects`); das echte Projekt kommt mit `new_project` oder `open_project`.
 
 ```powershell
 Start-Process "$env:LOCALAPPDATA\Programs\VVPS\vvps.exe" -ArgumentList '--headless'   # oder: '--headless','C:\Pfad\zum\Projekt'

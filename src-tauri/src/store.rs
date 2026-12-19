@@ -135,6 +135,11 @@ impl Store {
         })
     }
 
+    /// Whether another editor holds the project in this folder right now.
+    pub fn is_claimed(dir: &Path) -> bool {
+        Self::take(dir).is_err()
+    }
+
     /// Like `open`, but refuses a project another editor has open.
     pub fn open_claimed(path: &Path) -> Result<Self, String> {
         let is_file = path.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION));

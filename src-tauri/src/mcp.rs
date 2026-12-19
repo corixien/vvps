@@ -114,6 +114,7 @@ pub fn tools() -> Value {
             json!({"project":text}), &["project"]),
         tool("new_project", "Neues Projekt anlegen und öffnen: Ordner unter Videos\\VVPS mit medien, exports, grafiken, CLAUDE.md und Skills. Ohne name ein vorläufiger Name aus brief (später rename_project). brief = was der Mensch bisher über das Video gesagt hat (wird AUFTRAG.md), files = absolute Pfade, die gleich importiert werden (copy: true kopiert sie in den Ordner). Die Antwort nennt den Ordner: im Chat das Arbeitsverzeichnis dorthin wechseln, dann Skill planung.",
             json!({"name":text,"brief":text,"files":{"type":"array","items":text},"copy":{"type":"boolean"}}), &[]),
+        tool("blank_project", "Ein leeres, namenloses Startprojekt zeigen, damit im Editor nichts Altes zu sehen ist, solange der Mensch sein Video beschreibt. Wird nicht gespeichert; das echte Projekt kommt danach mit new_project.", json!({}), &[]),
         tool("rename_project", "Das offene Projekt umbenennen, samt Projektdatei und Ordner (wenn der Ordner wie das Projekt heißt). Klappt nicht, solange ein Programm im Ordner arbeitet: im Chat das Arbeitsverzeichnis erst danach in den Ordner wechseln. Die Antwort nennt den neuen Ordner.",
             json!({"name":text}), &["name"]),
         tool("ui_url", "Adresse der Editor-Oberfläche für den Browser. Die Seite zum Zuschauen und Eingreifen; view_frames und Exporte laufen auch ohne sie (der Kern zeichnet dann in einem unsichtbaren Fenster).", json!({}), &[]),

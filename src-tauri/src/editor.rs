@@ -251,7 +251,54 @@ fn write_recent(app: &AppHandle, list: &[Recent]) {
     let _ = std::fs::write(file, serde_json::to_string(list).unwrap_or_default());
 }
 
+/// Where the nameless start projects live. They never show up among the recent projects.
+pub fn blank_root() -> PathBuf {
+    PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_default()).join(".vvps").join("leer")
+}
+
+pub fn is_blank(dir: &Path) -> bool {
+    dir.starts_with(blank_root())
+}
+
+/// A fresh empty project "Neues Video" in a place of its own, so the page shows nothing old while
+/// the human describes the video. Old start projects that nobody holds any more are cleared away.
+pub fn fresh_blank() -> Result<Store, String> {
+    let root = blank_root();
+    for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        let inner = entry.path().join("Neues Video");
+        if !Store::is_claimed(&inner) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    Store::open_claimed(&root.join(stamp.to_string()).join("Neues Video"))
+}
+
+/// Shows a fresh empty project (see `fresh_blank`); one that is already empty stays.
+pub fn blank_project(app: &AppHandle) -> Result<(), String> {
+    let editor = editor(app);
+    {
+        let store = lock(&editor.store);
+        let empty = store.project.media.iter().all(|m| matches!(m.kind, MediaKind::Graphic | MediaKind::Adjustment))
+            && store.project.timeline.tracks.iter().all(|t| t.clips.is_empty());
+        if is_blank(&store.dir) && empty {
+            return Ok(());
+        }
+    }
+    busy(&editor)?;
+    let next = fresh_blank()?;
+    stop_terminal(app);
+    *lock(&editor.store) = next;
+    *lock(&editor.ui) = Ui::default();
+    activate(app)?;
+    publish(app);
+    Ok(())
+}
+
 fn remember(app: &AppHandle, dir: &Path, name: &str) {
+    if is_blank(dir) {
+        return;
+    }
     let dir = dir.display().to_string();
     let opened = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let mut list = recent(app);
@@ -555,6 +602,9 @@ fn stop_terminal(app: &AppHandle) {
 /// Renames the project, its file and, if it is named after it, its folder.
 pub fn rename(app: &AppHandle, wanted: &str) -> Result<(), String> {
     let editor = editor(app);
+    if is_blank(&lock(&editor.store).dir) {
+        return Err("Das ist das leere Startprojekt: erst mit new_project ein richtiges Projekt anlegen".into());
+    }
     let name = clean_name(wanted);
     if name.is_empty() {
         return Err("bitte einen Namen aus Buchstaben oder Zahlen".into());

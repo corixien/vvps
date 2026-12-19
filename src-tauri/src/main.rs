@@ -44,6 +44,10 @@ fn asked_project() -> Option<PathBuf> {
 /// used last, then a first empty one. The flag says that there was none yet.
 fn start_project(app: &AppHandle) -> Result<(store::Store, bool), String> {
     let asked = asked_project();
+    // In the chat (see the skill vvps) the page starts empty; the project comes with new_project or open_project.
+    if asked.is_none() && headless() {
+        return Ok((editor::fresh_blank()?, false));
+    }
     let last = editor::recent(app).first().map(|r| PathBuf::from(&r.dir)).or_else(|| {
         // Before the list of recent projects there was only the last one.
         let file = app.path().app_config_dir().ok()?.join("last.txt");
