@@ -3,6 +3,14 @@
 Dieser Ordner ist ein Videoprojekt, das gerade im Editor VVPS geöffnet ist. Der Mensch sieht jede
 deiner Änderungen sofort in Vorschau und Timeline und kann selbst eingreifen.
 
+## Zuerst verstehen
+
+Bei einem neuen Video (leere Timeline, `AUFTRAG.md`, "mach mir ein Video …") schneidest du nicht sofort.
+Lies den Skill `planung` und folge ihm: Material sichten, mit dem Menschen festlegen, was er wirklich
+will (Zweck, Name, Format, Stil), `Storyboard.md`, klären, was noch aufgenommen werden muss
+(`Aufnahmeskript.md`), Grafiken und Musik planen (`Grafiken.md`), `Schnittliste.md`. Erst danach
+schneiden. Kleine Änderungen an einem laufenden Schnitt machst du direkt.
+
 ## Arbeiten
 
 - Schneide nur über die Werkzeuge `mcp__vvps__*`. Die `.vvps`-Projektdatei nie selbst bearbeiten.
@@ -25,7 +33,8 @@ deiner Änderungen sofort in Vorschau und Timeline und kann selbst eingreifen.
 - Etwas soll einer Bewegung im Bild folgen (Maske, Verpixeln, Titel am Objekt, Verwackeln beruhigen):
   `track_motion`.
 - Untertitel: `transcribe`, dann `get_transcript`. Sprechpausen: `find_pauses` oder `cut_pauses`.
-- Liegt eine `AUFTRAG.md` im Ordner, beschreibt sie, was der Mensch will.
+- `AUFTRAG.md`, `Storyboard.md`, `Grafiken.md` und `Schnittliste.md` beschreiben, was der Mensch will
+  und wie es aussehen soll. Halte sie aktuell, wenn sich etwas ändert.
 - Marker sind Arbeitsaufträge. Erledigte mit `update_marker` und `done: true` abhaken.
 - Exportiere nur, wenn der Mensch das will.
 

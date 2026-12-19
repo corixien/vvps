@@ -1,17 +1,143 @@
 ---
 name: vvps
-description: Videoeditor VVPS im Browser-Bereich von Claude Desktop starten und per MCP schneiden. Benutzen, wenn der Mensch ein Video schneiden, ein neues Videoprojekt anlegen, an einem VVPS-Projekt weiterarbeiten oder VVPS im Chat nutzen will ("schneide", "Video bearbeiten", "VVPS", "Trailer", "Reel").
+description: Mit dem Menschen ein Video machen - im Videoeditor VVPS (Browser-Bereich von Claude Desktop, per MCP) von der Beschreibung über Sichten, Storyboard, fehlende Aufnahmen und Grafiken bis zum fertigen Schnitt. Benutzen, wenn der Mensch ein Video machen, schneiden oder planen, ein Videoprojekt anlegen oder an einem VVPS-Projekt weiterarbeiten will ("/vvps", "schneide", "Video bearbeiten", "Video machen", "Storyboard", "Trailer", "Reel", "VVPS").
 ---
 
-# VVPS im Chat
+# Ein Video mit VVPS
 
-VVPS ist ein Videoeditor, dessen Kern (Rust) Claude über MCP bedient. Die Oberfläche ist entweder das
-eigene VVPS-Fenster (mit Claude im Terminal) **oder eine Seite im Browser-Bereich** von Claude Desktop.
-Hier arbeitest du im normalen Chat und der Mensch sieht die Seite daneben. Beides benutzt denselben
-Kern, dieselben Projektdateien und dieselben Werkzeuge.
+Du machst mit dem Menschen ein Video, vom ersten Satz bis zum Export. Der Editor VVPS läuft daneben im
+Browser-Bereich; du bedienst ihn über die Werkzeuge `mcp__vvps__*`, der Mensch sieht jede Änderung und
+kann selbst eingreifen. Die Technik (starten, verbinden, öffnen) steht am Ende unter **Technik**.
+
+Der Ablauf hat neun Phasen. An den mit **OK** markierten Stellen wartest du auf die Zustimmung des
+Menschen, bevor es weitergeht. Sag am Anfang jeder Phase in einem Satz, was jetzt kommt.
+
+## Phase 0: Start
+
+Gleichzeitig:
+
+- Still im Hintergrund VVPS finden oder starten und die Seite öffnen (Technik 1 bis 4). Der Mensch
+  muss davon nichts wissen; fragen musst du nur einmal, beim ersten Verbinden der Werkzeuge.
+- Den Menschen begrüßen und um alles auf einmal bitten:
+  „Beschreib mir dein Video: worum es geht, wofür es ist und wo dein Material liegt (Ordner oder
+  Dateien). Hast du schon ein Drehbuch, Storyboard oder Notizen, gib sie mir mit: als Datei, Foto oder Text.“
+
+Hat der Mensch das schon mit `/vvps` geschrieben, frag nicht noch einmal, sondern geh gleich zu Phase 1.
+
+**Weiterarbeiten statt neu:** Will der Mensch an einem bestehenden Video weiter, `list_projects`, dann
+`open_project`, Arbeitsverzeichnis wechseln (Technik 5), `AUFTRAG.md`, `Storyboard.md`, `Schnittliste.md`
+und `get_project` lesen, in zwei Sätzen sagen, wo es steht und was als Nächstes kommt, und in dieser Phase
+weitermachen. Kleine Wünsche an einem laufenden Schnitt erledigst du direkt.
+
+## Phase 1: Beschreibung aufnehmen
+
+Noch nichts nachfragen. Nimm, was gesagt wurde, und leg los:
+
+1. `new_project` mit `brief` (alles, was der Mensch über das Video gesagt hat, in seinen Worten) und
+   `files` (die Dateien; bei einem Ordner vorher dessen Dateien auflisten). **Noch ohne `name`**: VVPS
+   nimmt vorläufig die ersten Wörter der Beschreibung, der richtige Name kommt in Phase 3.
+   Liegt das Material außerhalb des Projektordners, ist `copy` offen: frag es in Phase 3 mit.
+2. Hat der Mensch ein Drehbuch, Storyboard oder Notizen mitgegeben, ins Projekt holen: Text in
+   `AUFTRAG.md` ergänzen, Dateien und Fotos nennen.
+3. Das Arbeitsverzeichnis noch **nicht** wechseln: Windows kann den Ordner sonst in Phase 3 nicht umbenennen.
+   Den Projekt-Skill liest du mit `read_guide` und `name: "planung"`.
+
+## Phase 2: Material ansehen und verstehen
+
+Bevor du fragst, schau dir alles an (Skill `planung`, Abschnitt Sichten):
+
+- jedes Video mit `view_media` an 4 bis 8 Stellen, Sprache mit `transcribe` und `get_transcript`,
+  getrennt aufgenommenen Ton mit `sync_audio`, Fotos von Skripten abtippen;
+- eine Materialliste: Kürzel, Datei, Länge, was passiert, gute Stellen in Sekunden, Probleme.
+
+Dann sagst du in drei bis sechs Sätzen, was du gesehen hast und wie es zur Beschreibung passt
+(„12 Takes, Szene 3 fehlt, zu Take 2 und 3 gibt es keinen Ton, das Licht in Take 7 ist sehr dunkel“).
+
+## Phase 3: Festlegen (OK)
+
+Jetzt fragst du gezielt, nur was weder in der Beschreibung noch im Material steckt. Höchstens drei bis
+vier Fragen auf einmal, jede mit Vorschlag. Gibt es ein Werkzeug für Rückfragen mit Antwortknöpfen,
+benutze es.
+
+- **Zweck und Publikum:** wofür, wer schaut zu, was soll hängen bleiben?
+- **Format und Länge:** 16:9, 9:16, 1:1; Sekunden.
+- **Name:** schlag einen vor.
+- **Stil:** Stimmung, Vorbild, Video-Design (passendes vorschlagen, Skill `video-design`), Musikrichtung.
+- **Vorgaben:** Termin, Pflichtinhalte, Logo, Bewertungsbogen.
+- **Material:** in den Projektordner kopieren oder liegen lassen (wenn es außerhalb liegt).
+
+Spiegle das Ergebnis in drei bis fünf Sätzen („So verstehe ich es: …“) und warte auf das OK. Dann:
+
+1. Ergebnis unter `## Abgemacht` in `AUFTRAG.md` schreiben.
+2. `rename_project` mit dem Namen, Format mit `set_project`, Video-Design mit `set_design` (beides über `edit`).
+3. **Jetzt** das Arbeitsverzeichnis in den Projektordner wechseln (Technik 5), mit dem Ordner aus der
+   Antwort von `rename_project`.
+
+## Phase 4: Storyboard (OK)
+
+`Storyboard.md` im Projektordner (Aufbau im Skill `planung`): Kurzfassung, Aufbau mit Zeitanteilen,
+Shot-Tabelle (Zeit, Bild, Ton und Sprache, Text, Übergang, Quelle). Hat der Mensch schon ein
+Storyboard oder Drehbuch, arbeitest du seins aus, statt ein neues zu erfinden. Lies vorher den Skill
+der Videoart (trailer, doku, vlog, shorts, erklaervideo, edit-montage). Zeig Kurzfassung und Tabelle im
+Chat und passe an, bis es stimmt.
+
+## Phase 5: Fehlt noch Material? (OK)
+
+Vergleiche Storyboard und Material und gib jedem Shot einen Zustand:
+
+- **vorhanden:** liegt im Material;
+- **aufnehmen:** Bild, Sprechtext, Geräusch oder Raumton muss noch aufgenommen werden;
+- **ersetzen:** eine Grafik, ein Foto oder Text auf einer Fläche übernimmt die Stelle (geplant in Phase 6).
+
+Zeig die Liste. Dann:
+
+- **Nichts fehlt:** weiter zu Phase 6.
+- **Etwas muss aufgenommen werden:** `Aufnahmeskript.md` für genau diese Teile (Skill `planung`). Bis das
+  Material da ist, planst und baust du alles, was nicht davon abhängt (Phase 6, Musik, Teile des Schnitts).
+  Kommen die neuen Dateien, `import_media`, sichten wie in Phase 2, Storyboard anpassen.
+- Meist ist es eine Mischung: ein Teil ist da, ein Teil wird aufgenommen, ein Teil ersetzt.
+
+## Phase 6: Grafiken, Bilder, Musik (OK)
+
+Immer, unabhängig von Phase 5. Plane alle Grafiken und Motion Graphics: Titel, Bauchbinden,
+Erklärgrafiken, Karten, Zahlen, Zitate, Abspann, eigene Animationen, dazu die Stellen aus Phase 5 mit
+„ersetzen“. Je Grafik: Zeitpunkt, Text, Vorlage (`list_graphics`) oder Eigenbau (Skill `grafiken`), Stil laut
+Video-Design. Fotos und Bilder liefert der Mensch: VVPS erzeugt keine KI-Bilder oder -Videos, du zeichnest
+Grafiken als Code. Dazu Musik und Geräusche aus der Bibliothek (Skill `sound-musik`).
+
+Zeig die Liste, warte auf das OK, dann bauen: jede Grafik mit einem Standbild (`view_frames`) zur Abnahme
+zeigen, Musik holen. Fehlende Bilder beim Menschen anfragen.
+
+## Phase 7: Schnittliste
+
+`Schnittliste.md`: je Clip Datei, Quelle von–bis, Timeline von–bis, Spur, Effekte, Übergang, Grafik mit Text,
+Ton und Lautstärke. Sie gilt vor dem Storyboard. Kein eigenes OK nötig, aber sag kurz, dass sie steht.
+
+## Phase 8: Schneiden (OK nach der Rohfassung)
+
+1. **Rohfassung** nach der Schnittliste (Skill `schnitt` und der Skill der Videoart). Dann drei bis vier
+   Standbilder zeigen und fragen: „Stimmt die Richtung?“
+2. **Feinschnitt:** Timing, Übergänge, Farbe, Ton (`measure_loudness`), Untertitel, Bewegung (`track_motion`).
+3. **Abnahme:** der Mensch schaut das Ganze an der Seite an, du besserst nach. Export nur, wenn er es will (Technik 6).
+
+Halte `Schnittliste.md` aktuell und schreib oben `Stand: <Datum>` und was als Nächstes kommt.
+
+## Regeln über allem
+
+- „Mach einfach“: für alles Offene gute Standards nehmen, in `AUFTRAG.md` notieren, schnell zur Rohfassung.
+- Ändert der Mensch die Richtung, zuerst Storyboard und Schnittliste anpassen, dann schneiden.
+- Namen, Fakten und Rechte nie raten. Musik nur aus der Bibliothek oder vom Menschen.
+- Antworte kurz: was geändert wurde und wo man es sieht. Der Chat ist die einzige Stimme, in der Seite
+  gibt es kein Terminal.
+- Die `.vvps`-Projektdatei nie direkt bearbeiten; jede Änderung läuft über `edit` und ist ein Rückgängig-Schritt.
+
+---
+
+# Technik
 
 Der Kern schreibt, solange er läuft, die Datei `%USERPROFILE%\.vvps\server.json`:
 `pid`, `port`, `token`, `url` (mit Schlüssel, zum Öffnen), `mcp` (Adresse der Werkzeuge), `exe`.
+Den Schlüssel nie in den Chat schreiben.
 
 ## 1. Läuft VVPS schon?
 
@@ -21,85 +147,56 @@ if (Test-Path $f) { $s = Get-Content $f -Raw | ConvertFrom-Json
   try { Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$($s.port)/api/ping" -Headers @{ 'x-vvps-token' = $s.token } -Body '{}' -ContentType 'application/json' } catch { 'läuft nicht' } } else { 'läuft nicht' }
 ```
 
-Läuft es (auch als normales VVPS-Fenster), benutze genau diese Instanz weiter: nichts neu starten.
+Läuft es (auch als normales VVPS-Fenster), benutze genau diese Instanz: nichts neu starten.
 Zwei Instanzen auf demselben Projekt gibt es nicht, die zweite wird abgelehnt.
 
 ## 2. Starten ohne Fenster
 
-Nur wenn es nicht läuft. Projekt ist ein Ordner oder eine `.vvps`-Datei; ohne Angabe das zuletzt
-benutzte (gibt es keins, legt VVPS „Mein erstes Projekt“ an).
+Nur wenn es nicht läuft. Ohne Angabe öffnet VVPS das zuletzt benutzte Projekt; ein neues Video legst
+du danach mit `new_project` an.
 
 ```powershell
 Start-Process "$env:LOCALAPPDATA\Programs\VVPS\vvps.exe" -ArgumentList '--headless'   # oder: '--headless','C:\Pfad\zum\Projekt'
 ```
 
-Soll ein neues Video entstehen, trotzdem so starten und danach in Abschnitt 5 `new_project` benutzen.
-
 Dann bis zu 20 Sekunden auf `server.json` warten (alle 500 ms nachsehen). Gibt es die `vvps.exe` dort
 nicht, ist VVPS nicht installiert: dem Menschen sagen, er soll im VVPS-Ordner
-`powershell -File scripts\install.ps1` ausführen (das baut nichts, es installiert das gebaute
-Programm und diesen Skill) oder `npm run app` für das Fenster benutzen.
+`powershell -File scripts\install.ps1` ausführen (installiert das gebaute Programm und diesen Skill).
 
 ## 3. Werkzeuge verbinden (einmalig)
 
 Sind keine Werkzeuge `vvps` (z. B. `mcp__vvps__get_project`) da, den Kern als MCP-Server eintragen.
-Die Adresse und der Schlüssel bleiben von Start zu Start gleich, es ist also nur einmal nötig.
-Das ändert die Claude-Einstellungen des Menschen: **vorher fragen**.
+Adresse und Schlüssel bleiben von Start zu Start gleich. Das ändert die Claude-Einstellungen des
+Menschen: **vorher fragen**.
 
 ```powershell
 claude mcp add --scope user --transport http vvps <mcp aus server.json> --header "Authorization: Bearer <token aus server.json>"
 ```
 
 Danach muss die Sitzung die Werkzeuge neu laden (`/mcp` → vvps verbinden, sonst neue Sitzung).
-Den Schlüssel nicht in den Chat schreiben.
 
-## 4. Oberfläche im Browser-Bereich öffnen
+## 4. Seite im Browser-Bereich öffnen
 
 Die `url` aus `server.json` (endet auf `#t=…`) im Browser-Bereich öffnen (`preview_start` mit `url`,
-oder `navigate`). Der Schlüssel steckt im Teil nach `#`, die Seite nimmt ihn und blendet ihn aus.
-Die Seite ist nur zum Zuschauen und Eingreifen. Bilder (`view_frames`) und Exporte zeichnet ohne
-eigenes Fenster ein unsichtbares Zeichenfenster des Kerns (`get_project` meldet dann `oberflaeche`
-= `fenster`). Die Seite darf also im Hintergrund liegen oder ganz geschlossen sein; auch ohne sie
-funktionieren Schneiden, `view_frames` und Export. Das Zeichenfenster öffnet sich beim ersten Bedarf
-(einige Sekunden) und schließt sich nach 10 Minuten ohne Bedarf.
+oder `navigate`). Der Schlüssel steckt im Teil nach `#`, die Seite nimmt ihn und blendet ihn aus. Die
+Seite ist zum Zuschauen und Eingreifen; Standbilder (`view_frames`) und Exporte zeichnet der Kern in
+einem unsichtbaren Fenster, sie gehen also auch, wenn die Seite im Hintergrund liegt oder zu ist.
 
-## 5. Projekt wählen oder neu anlegen
+## 5. Arbeitsverzeichnis wechseln
 
-Gleich zu Beginn klären, woran gearbeitet wird:
+`change_directory` (bei Bedarf per ToolSearch laden: `select:mcp__ccd_directory__change_directory`) mit dem
+Projektordner. Dann liest Claude `CLAUDE.md` und die Skills des Projekts von selbst, und die Sitzung
+gehört zum Projekt. Erst nach `rename_project` wechseln (Phase 3). Geht der Wechsel nicht, arbeite mit
+`read_guide` (ohne `name`: Projektanleitung und Liste der Skills; mit `name`: ein Skill) und lies jeden
+passenden Skill, **bevor** du die Art Arbeit beginnst.
 
-- **Neues Video:** Zuerst den **Namen** erfragen (kurz, z. B. „Albtraum oder Hilfe“), dann `new_project` mit
-  `name`. VVPS legt den Ordner unter `Videos\VVPS\<Name>` an, mit `medien`, `exports`, `grafiken`,
-  `CLAUDE.md`, den Skills (`.claude\skills`) und der Projektdatei, und öffnet ihn (die Seite wechselt mit).
-  Die Antwort nennt den Ordner.
-- **Bestehendes Video:** `list_projects`, dann `open_project` mit Namen oder Ordner.
+## 6. Export
 
-**Danach das Arbeitsverzeichnis dieses Chats in den Projektordner wechseln** (`change_directory`, bei
-Bedarf zuerst per ToolSearch laden: `select:mcp__ccd_directory__change_directory`), mit dem Ordner aus der
-Antwort. Dann liest Claude `CLAUDE.md` und die Skills des Projekts von selbst, Exporte und Dateien
-liegen dort, und die Sitzung gehört zum Projekt. Hat der Mensch keinen Ordnerwechsel erlaubt oder
-das Werkzeug fehlt, geht es auch ohne (Abschnitt 6, `read_guide`), nur eben ohne diese Vorteile.
+`export` starten, mit `export_status` beobachten. Bild und Ton werden in zwei Schritten gebaut; bleibt
+einer hängen, versucht VVPS ihn einmal erneut. Der Mensch kann die Datei im Export-Hinweis der Seite im
+Explorer zeigen.
 
-## 6. Arbeiten
-
-1. Ist dein Arbeitsverzeichnis der Projektordner, kennst du `CLAUDE.md` und die Skills schon. Sonst `read_guide` aufrufen: Projektanleitung und Liste der Skills (schnitt, trailer, doku, vlog,
-   shorts, erklaervideo, edit-montage, sound-musik, grafiken, video-design). Den passenden Skill mit
-   `read_guide` und `name` lesen, **bevor** du die Art Arbeit beginnst. Du arbeitest nicht im
-   Projektordner, deshalb liest Claude sie nicht von allein.
-2. `get_project`, dann mit `edit` schneiden, mit `view_frames` das Ergebnis ansehen. Jede Änderung
-   ist ein Rückgängig-Schritt, der Mensch sieht sie sofort und kann selbst eingreifen.
-3. Projekte: siehe Abschnitt 5. Dateien importieren mit `import_media`
-   (absolute Pfade).
-4. Antworte kurz: was geändert wurde und wo man es sieht. Der Chat ist die einzige Stimme, in der
-   Seite gibt es kein Terminal.
-5. Die `.vvps`-Projektdatei nie direkt bearbeiten.
-
-## 7. Export
-
-`export` starten, mit `export_status` beobachten. Bild und Ton
-werden in zwei Schritten gebaut; bleibt ein Schritt hängen, versucht VVPS ihn einmal erneut und
-meldet sonst einen Fehler. Der Mensch kann die Datei im Export-Hinweis der Seite im Explorer zeigen.
-
-## 8. Beenden
+## 7. Beenden
 
 Nur wenn der Mensch es will und VVPS ohne Fenster läuft (`headless` in der Antwort von `ping`):
 
@@ -109,9 +206,8 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$($s.port)/api/quit" -Head
 
 Ein VVPS-Fenster des Menschen niemals beenden.
 
-## Was im Browser anders ist
+## Im Browser anders als im Fenster
 
 - Kein Terminal, kein Claude-Panel: der Chat ersetzt es.
-- Dateien wählt der Mensch über „Importieren“ (der Kern öffnet den Windows-Dialog); Ziehen aus
-  dem Explorer in die Seite geht nicht, dafür gibt es `import_media`.
-- Alles andere (Timeline, Effekte, Untertitel, Bibliothek, Video-Design, Export) ist gleich.
+- Dateien wählt der Mensch über „Importieren“ (Windows-Dialog); Ziehen aus dem Explorer in die Seite
+  geht nicht, dafür gibt es `import_media` mit absoluten Pfaden.

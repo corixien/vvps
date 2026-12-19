@@ -44,7 +44,7 @@ impl Pty {
         command.args(["/d", "/c", "claude"]);
         // A fixed sentence: the description itself stays in a file, out of the command line.
         if launch.brief {
-            command.arg("Lies AUFTRAG.md und richte das Projekt dafür ein.");
+            command.arg("Lies AUFTRAG.md. Kläre mit mir, was ich wirklich will, und plane das Video (Skill planung), bevor du schneidest.");
         }
         command.args([if launch.resume { "--resume" } else { "--session-id" }, &launch.session]);
         command.args(["--append-system-prompt-file", ".vvps\\stil.md"]);

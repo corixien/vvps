@@ -107,12 +107,15 @@ pub fn tools() -> Value {
         tool("export", "Fertiges Video rendern (läuft im Hintergrund, Ergebnis über export_status).",
             json!({"name":{"type":"string","description":"Dateiname ohne Pfad"},"format":{"type":"string","enum":["mp4","hevc","webm","prores","gif","mp3","wav"]},"width":number,"height":number,"fps":number,"quality":{"type":"string","enum":["small","good","best"]},"framing":{"type":"string","enum":["crop","bars","blur"]},"from":number,"to":number,"mute":{"type":"boolean"},"burnCaptions":{"type":"boolean"},"srt":{"type":"boolean"}}), &[]),
         tool("export_status", "Fortschritt und Pfad des letzten Exports.", json!({}), &[]),
-        tool("read_guide", "Anleitung des offenen Projekts: ohne name die Projektanleitung (CLAUDE.md) und die Liste der Skills (schnitt, trailer, doku, vlog, shorts, sound-musik, grafiken, video-design …), mit name den Skill. Zuerst aufrufen, wenn du nicht im Projektordner arbeitest.",
+        tool("read_guide", "Anleitung des offenen Projekts: ohne name die Projektanleitung (CLAUDE.md) und die Liste der Skills (planung, schnitt, trailer, doku, vlog, shorts, sound-musik, grafiken, video-design …), mit name den Skill. Zuerst aufrufen, wenn du nicht im Projektordner arbeitest.",
             json!({"name":text}), &[]),
         tool("list_projects", "Das offene Projekt und die zuletzt benutzten Projekte (Name | Ordner).", json!({}), &[]),
         tool("open_project", "Ein Projekt öffnen: Name aus list_projects, Ordner oder .vvps-Datei. Das Fenster wechselt mit. Nicht möglich während eines Exports oder einer Spracherkennung.",
             json!({"project":text}), &["project"]),
-        tool("new_project", "Neues leeres Projekt anlegen und öffnen: Ordner unter Videos\\VVPS mit medien, exports, grafiken, CLAUDE.md und Skills. Vorher den Namen beim Menschen erfragen. Die Antwort nennt den Ordner: im Chat das Arbeitsverzeichnis dorthin wechseln.", json!({"name":text}), &[]),
+        tool("new_project", "Neues Projekt anlegen und öffnen: Ordner unter Videos\\VVPS mit medien, exports, grafiken, CLAUDE.md und Skills. Ohne name ein vorläufiger Name aus brief (später rename_project). brief = was der Mensch bisher über das Video gesagt hat (wird AUFTRAG.md), files = absolute Pfade, die gleich importiert werden (copy: true kopiert sie in den Ordner). Die Antwort nennt den Ordner: im Chat das Arbeitsverzeichnis dorthin wechseln, dann Skill planung.",
+            json!({"name":text,"brief":text,"files":{"type":"array","items":text},"copy":{"type":"boolean"}}), &[]),
+        tool("rename_project", "Das offene Projekt umbenennen, samt Projektdatei und Ordner (wenn der Ordner wie das Projekt heißt). Klappt nicht, solange ein Programm im Ordner arbeitet: im Chat das Arbeitsverzeichnis erst danach in den Ordner wechseln. Die Antwort nennt den neuen Ordner.",
+            json!({"name":text}), &["name"]),
         tool("ui_url", "Adresse der Editor-Oberfläche für den Browser. Die Seite zum Zuschauen und Eingreifen; view_frames und Exporte laufen auch ohne sie (der Kern zeichnet dann in einem unsichtbaren Fenster).", json!({}), &[]),
     ])
 }

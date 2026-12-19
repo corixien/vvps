@@ -560,7 +560,18 @@ pub fn rename(app: &AppHandle, wanted: &str) -> Result<(), String> {
         return Err("bitte einen Namen aus Buchstaben oder Zahlen".into());
     }
     busy(&editor)?;
-    let _still = editor.converting.try_lock().map_err(|_| "Medien werden noch vorbereitet, gleich noch einmal")?;
+    // Right after an import the media are still being prepared in this folder: wait for them (up to two minutes).
+    let mut waited = 0;
+    let _still = loop {
+        match editor.converting.try_lock() {
+            Ok(guard) => break guard,
+            Err(_) if waited < 480 => {
+                waited += 1;
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            Err(_) => return Err("Medien werden noch vorbereitet, gleich noch einmal".into()),
+        }
+    };
     let (dir, file, old) = {
         let store = lock(&editor.store);
         store.save()?;

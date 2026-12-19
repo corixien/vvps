@@ -4,7 +4,8 @@ use std::path::Path;
 
 use serde_json::json;
 
-const FILES: [(&str, &str); 11] = [
+const FILES: [(&str, &str); 12] = [
+    (".claude/skills/planung/SKILL.md", include_str!("../templates/planung.md")),
     (".claude/skills/video-design/SKILL.md", include_str!("../templates/video-design.md")),
     (".claude/skills/grafiken/SKILL.md", include_str!("../templates/grafiken.md")),
     ("CLAUDE.md", include_str!("../templates/CLAUDE.md")),
@@ -55,6 +56,8 @@ const FIRST_INSTRUCTIONS: &str = include_str!("../templates/CLAUDE.v1.md");
 const SECOND_INSTRUCTIONS: &str = include_str!("../templates/CLAUDE.v2.md");
 /// The third version, replaced in the same way.
 const THIRD_INSTRUCTIONS: &str = include_str!("../templates/CLAUDE.v3.md");
+/// The fourth version (with motion tracking), replaced in the same way.
+const FOURTH_INSTRUCTIONS: &str = include_str!("../templates/CLAUDE.v4.md");
 
 fn untouched(path: &Path, old: &str) -> bool {
     let clean = |t: &str| t.replace("\r\n", "\n");
@@ -70,7 +73,7 @@ pub fn prepare(dir: &Path, port: u16, token: &str) -> Result<(), String> {
     }
     for (name, content) in FILES {
         let path = dir.join(name);
-        let outdated = (name == "CLAUDE.md" && [FIRST_INSTRUCTIONS, SECOND_INSTRUCTIONS, THIRD_INSTRUCTIONS].iter().any(|old| untouched(&path, old)))
+        let outdated = (name == "CLAUDE.md" && [FIRST_INSTRUCTIONS, SECOND_INSTRUCTIONS, THIRD_INSTRUCTIONS, FOURTH_INSTRUCTIONS].iter().any(|old| untouched(&path, old)))
             || OLDER.iter().any(|(file, old)| *file == name && untouched(&path, old));
         if !path.exists() || outdated {
             write(&path, content)?;
@@ -102,6 +105,10 @@ mod tests {
         prepare(&dir, 1, "t").unwrap();
         assert!(dir.join("exports").is_dir() && dir.join("medien").is_dir());
         assert!(std::fs::read_to_string(&file).unwrap().contains("set_keys"));
+        std::fs::write(&file, FOURTH_INSTRUCTIONS).unwrap();
+        prepare(&dir, 1, "t").unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("Skill `planung`"));
+        assert!(dir.join(".claude/skills/planung/SKILL.md").is_file());
         std::fs::write(&file, "mein eigener Text").unwrap();
         prepare(&dir, 1, "t").unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "mein eigener Text");

@@ -501,14 +501,29 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             did(format!("Projekt {name} geöffnet. Ordner: {dir}. Arbeitest du im Chat, wechsle dein Arbeitsverzeichnis dorthin (dort liegen CLAUDE.md und die Skills)."))
         }
         "new_project" => {
-            editor::new_project(app, args["name"].as_str().unwrap_or("Neues Video"), "", &[], ImportMode::Keep)?;
+            let files: Vec<String> = args["files"].as_array().map(|l| l.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
+            let mode = if args["copy"].as_bool().unwrap_or(false) { ImportMode::Copy } else { ImportMode::Keep };
+            editor::new_project(app, args["name"].as_str().unwrap_or(""), args["brief"].as_str().unwrap_or(""), &files, mode)?;
             let (name, dir) = {
                 let store = lock(&editor_state.store);
                 (store.project.timeline.name.clone(), store.dir.display().to_string())
             };
-            did(format!("Neues Projekt {name} angelegt. Ordner: {dir} (mit medien, exports, grafiken, CLAUDE.md und Skills). Arbeitest du im Chat, wechsle dein Arbeitsverzeichnis dorthin."))
+            did(format!("Neues Projekt {name} angelegt. Ordner: {dir} (mit medien, exports, grafiken, CLAUDE.md und Skills{}). Arbeitest du im Chat und steht der Name noch nicht fest, erst nach rename_project das Arbeitsverzeichnis dorthin wechseln (Windows kann einen Ordner nicht umbenennen, in dem ein Programm arbeitet). Danach Skill planung (read_guide name planung).", if args["brief"].as_str().is_some_and(|b| !b.trim().is_empty()) { ", AUFTRAG.md" } else { "" }))
         }
         "read_guide" => text(guide(app, args["name"].as_str())?),
+        "rename_project" => {
+            // In the window Claude runs in the project folder: renaming it would end this very Claude.
+            if lock(&editor_state.terminal).is_some() {
+                return Err("Im VVPS-Fenster läuft Claude im Projektordner und würde beim Umbenennen beendet. Den Menschen bitten, oben auf den Projektnamen zu klicken und ihn dort zu ändern.".into());
+            }
+            start();
+            editor::rename(app, string("name")?)?;
+            let (name, dir) = {
+                let store = lock(&editor_state.store);
+                (store.project.timeline.name.clone(), store.dir.display().to_string())
+            };
+            did(format!("Projekt heißt jetzt {name}. Ordner: {dir}"))
+        }
         other => Err(format!("unbekanntes Werkzeug {other}")),
     }
 }
