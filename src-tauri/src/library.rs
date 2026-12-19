@@ -666,7 +666,7 @@ fn download_to(url: &str, out: &Path) -> Result<(), String> {
     let partial = out.with_extension("part");
     let mut command = tool("curl");
     // Files come from the authors' own servers, some of which turn away unknown client names.
-    command.args(["-sSL", "--fail", "--retry", "2", "--max-time", "300", "-o"]).arg(&partial).arg(url);
+    command.args(["-sSL", "--fail", "--retry", "2", "--max-time", "300", "--max-filesize", "150000000", "-o"]).arg(&partial).arg(url);
     if let Err(e) = run(command) {
         let _ = std::fs::remove_file(&partial);
         return Err(format!("Herunterladen fehlgeschlagen: {e}"));
@@ -749,6 +749,86 @@ pub fn fetch_online(id: &str, kind: &str, category: &str, force: bool) -> Result
             ..Incoming::default()
         },
         force,
+    )
+}
+
+/// A web address that points at the open internet, not at this computer or the home network.
+fn public_https(url: &str) -> Result<(), String> {
+    let rest = url.strip_prefix("https://").ok_or("nur https-Adressen")?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default().split('@').next_back().unwrap_or_default();
+    let name = host.split(':').next().unwrap_or_default().to_lowercase();
+    let private = name.is_empty()
+        || name == "localhost"
+        || name.ends_with(".local")
+        || name.ends_with(".internal")
+        || name.starts_with("127.")
+        || name.starts_with("10.")
+        || name.starts_with("192.168.")
+        || name.starts_with("169.254.")
+        || name.starts_with("0.")
+        || name.starts_with('[');
+    if private { Err("keine öffentliche Adresse".into()) } else { Ok(()) }
+}
+
+/// Takes a sound from any page that offers it freely (found by searching the web) into the library.
+/// Only CC0 and CC BY, and the page where the license can be read has to be named.
+#[allow(clippy::too_many_arguments)]
+pub fn fetch_url(url: &str, kind: &str, category: &str, title: &str, creator: &str, license: &str, page: &str, credit: &str) -> Result<Item, String> {
+    public_https(url)?;
+    public_https(page)?;
+    let license = match license.to_lowercase().replace([' ', '_'], "-").as_str() {
+        "cc0" | "cc0-1.0" | "pdm" | "public-domain" => "cc0",
+        "cc-by-4.0" | "by-4.0" | "cc-by4.0" | "by" => "cc-by-4.0",
+        "cc-by-3.0" | "by-3.0" | "cc-by3.0" => "cc-by-3.0",
+        _ => return Err("Lizenz: nur cc0, cc-by-4.0 oder cc-by-3.0 (nichts mit NC, ND, SA oder eigenen Bedingungen)".into()),
+    }
+    .to_string();
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("title fehlt".into());
+    }
+    if license != "cc0" && creator.trim().is_empty() {
+        return Err("creator fehlt (bei CC BY muss der Urheber genannt werden)".into());
+    }
+    let path_part = url.split(['?', '#']).next().unwrap_or(url);
+    let ending = path_part.rsplit('.').next().map(str::to_lowercase).filter(|e| AUDIO.contains(&e.as_str()));
+    let Some(ending) = ending else { return Err("die Adresse führt nicht zu einer Audiodatei (mp3, wav, flac, ogg, m4a, aac, opus); Zip-Pakete lässt man den Menschen in den Ordner eigene legen".into()) };
+    let kind = if kind == "musik" { "musik" } else { "sfx" };
+    let tags: Vec<String> = fold(title).split_whitespace().map(String::from).collect();
+    let category = if !category.is_empty() {
+        category.to_string()
+    } else if kind == "musik" {
+        mood_of(&tags.join(" ")).first().cloned().unwrap_or_else(|| "ruhig".into())
+    } else {
+        sfx_category(title).to_string()
+    };
+    let reference = format!("{:08x}", url.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193)));
+    let temp = root().join("_laden").join(format!("web-{reference}.{ending}"));
+    download_to(url, &temp)?;
+    let credit = if license == "cc0" {
+        None
+    } else if credit.trim().is_empty() {
+        Some(format!("\"{title}\" von {} ({}) {page}", creator.trim(), license_name(&license)))
+    } else {
+        Some(credit.trim().to_string())
+    };
+    take_in(
+        &temp,
+        &Incoming {
+            kind: kind.into(),
+            category: category.clone(),
+            title: title.into(),
+            creator: creator.trim().into(),
+            mood: if kind == "musik" { vec![category] } else { Vec::new() },
+            tags,
+            license,
+            credit,
+            source: "web".into(),
+            reference,
+            url: page.into(),
+            ..Incoming::default()
+        },
+        false,
     )
 }
 
@@ -996,6 +1076,14 @@ mod tests {
         assert_eq!(license_of("by-nc", "4.0"), None);
         assert_eq!(license_of("by-sa", "3.0"), None);
         assert_eq!(encode("a b&ü"), "a%20b%26%C3%BC");
+    }
+
+    #[test]
+    fn only_public_https_addresses_are_loaded() {
+        assert!(public_https("https://ccmixter.org/content/x/y.mp3").is_ok());
+        for bad in ["http://ccmixter.org/a.mp3", "https://localhost/a.mp3", "https://127.0.0.1:8080/a", "https://192.168.1.5/a", "https://user@10.0.0.2/a", "file:///C:/a.mp3"] {
+            assert!(public_https(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -386,6 +386,20 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
             let item = crate::library::fetch_online(string("id")?, args["kind"].as_str().unwrap_or("sfx"), args["category"].as_str().unwrap_or(""), false)?;
             text(format!("In der Bibliothek als {} (Qualität {}, Lautstärke {}). Mit use_library einsetzen.", item.id, item.quality, item.gain))
         }
+        "add_sound_from_url" => {
+            start();
+            let item = crate::library::fetch_url(
+                string("url")?,
+                args["kind"].as_str().unwrap_or("sfx"),
+                args["category"].as_str().unwrap_or(""),
+                string("title")?,
+                args["creator"].as_str().unwrap_or(""),
+                string("license")?,
+                string("page")?,
+                args["credit"].as_str().unwrap_or(""),
+            )?;
+            text(format!("In der Bibliothek als {} (Qualität {}, Lautstärke {}). Mit use_library einsetzen.", item.id, item.quality, item.gain))
+        }
         "get_credits" => {
             let lines = editor::credits(app);
             text(if lines.is_empty() { "Nichts, was genannt werden muss.".into() } else { lines.join("\n\n") })

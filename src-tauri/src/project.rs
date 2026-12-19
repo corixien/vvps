@@ -19,7 +19,10 @@ const FILES: [(&str, &str); 11] = [
 ];
 
 /// Earlier versions of files that may be replaced by a newer one as long as nobody edited them.
-const OLDER: [(&str, &str); 1] = [(".claude/skills/shorts/SKILL.md", include_str!("../templates/shorts.v1.md"))];
+const OLDER: [(&str, &str); 2] = [
+    (".claude/skills/shorts/SKILL.md", include_str!("../templates/shorts.v1.md")),
+    (".claude/skills/sound-musik/SKILL.md", include_str!("../templates/sound-musik.v1.md")),
+];
 
 fn write(path: &Path, content: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
