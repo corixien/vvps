@@ -1,4 +1,4 @@
-import { inBrowser, invoke, listen, onFileDrop, open } from "./platform";
+import { inBrowser, invoke, listen, noTerminal, onFileDrop, open } from "./platform";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, fail, onError, run, stateApplied } from "./core";
 import { Compositor } from "./engine/compositor";
@@ -63,7 +63,7 @@ export function App() {
   const [showPanel, setShowPanel] = useStored("clipPanel", true);
   const [claudeShown, setShowClaude] = useStored("claude", true);
   // In a browser Claude works in the chat next to it, so the terminal is not shown.
-  const showClaude = claudeShown && !inBrowser;
+  const showClaude = claudeShown && !noTerminal;
   const [autoAllow, setAutoAllow] = useStored("autoAllow", false);
   const [claudeWidth, setClaudeWidth] = useStored("claudeWidth", 440);
   const [claudeWide, setClaudeWide] = useStored("claudeWide", false);
@@ -996,7 +996,7 @@ export function App() {
               "line",
               { label: "Medien, Untertitel, Pausen", checked: showLeft, run: () => setShowLeft(!showLeft) },
               { label: "Clip-Eigenschaften", checked: showPanel, run: () => setShowPanel(!showPanel) },
-              ...(inBrowser ? [] : [{ label: "Claude", checked: showClaude, run: () => setShowClaude(!showClaude) }]),
+              ...(noTerminal ? [] : [{ label: "Claude", checked: showClaude, run: () => setShowClaude(!showClaude) }]),
               "line",
               { label: "Ganze Timeline zeigen", keys: k("zoomFit"), run: fit },
               { label: "Magnet (Einrasten)", keys: k("snap"), checked: snapOn, run: () => setSnapOn(!snapOn) },
@@ -1004,7 +1004,7 @@ export function App() {
               ...([["s", "Klein"], ["m", "Mittel"], ["l", "Groß"]] as const).map(([size, label]) => ({ label, checked: trackSize === size, run: () => setTrackSize(size) })),
               "line",
               { label: "Tastenkürzel …", keys: k("shortcuts"), run: () => setDialog("shortcuts") },
-              ...(inBrowser ? [] : (["line", { label: "Claude schneidet ohne Nachfrage (startet neu)", checked: autoAllow, run: () => setAutoAllow(!autoAllow) }] as const)),
+              ...(noTerminal ? [] : (["line", { label: "Claude schneidet ohne Nachfrage (startet neu)", checked: autoAllow, run: () => setAutoAllow(!autoAllow) }] as const)),
             ]}
           />
         </nav>
@@ -1202,7 +1202,7 @@ export function App() {
             setClaudeWidth(Math.max(300, Math.min(innerWidth * 0.62, from - dx)));
           });
         }} />
-        {!inBrowser && <Terminal
+        {!noTerminal && <Terminal
           key={state.file}
           autoAllow={autoAllow}
           last={claudeLast}

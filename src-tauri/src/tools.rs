@@ -420,7 +420,7 @@ pub fn call(app: &AppHandle, name: &str, args: Value) -> Result<Vec<Content>, St
         "ui_url" => {
             let (port, token) = editor_state.web.get().ok_or("Die Adresse für Browser ist nicht gestartet")?;
             text(format!(
-                "http://127.0.0.1:{port}/#t={token}\nIm Browser-Bereich öffnen. Die Seite ist dann das Editorfenster: Vorschau, Timeline, Export und view_frames brauchen sie sichtbar und offen."
+                "http://127.0.0.1:{port}/#t={token}\nIm Browser-Bereich öffnen: Vorschau und Timeline zum Zuschauen und Eingreifen. view_frames und Export brauchen die Seite nicht."
             ))
         }
         "list_projects" => {

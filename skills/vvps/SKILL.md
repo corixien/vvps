@@ -55,12 +55,11 @@ Den Schlüssel nicht in den Chat schreiben.
 
 Die `url` aus `server.json` (endet auf `#t=…`) im Browser-Bereich öffnen (`preview_start` mit `url`,
 oder `navigate`). Der Schlüssel steckt im Teil nach `#`, die Seite nimmt ihn und blendet ihn aus.
-Danach `get_project` aufrufen: `oberflaeche` muss `browser` (oder `fenster`) sagen. Steht dort `keine`,
-ist die Seite nicht offen.
-
-Die Seite **muss offen und sichtbar bleiben**: Sie zeichnet die Bilder für `view_frames` und für
-Exporte. Ein Tab im Hintergrund wird vom Browser gebremst, der Export läuft dann sehr langsam oder
-bricht nach einigen Minuten ab (VVPS meldet das als Fehler, es bleibt nichts hängen).
+Die Seite ist nur zum Zuschauen und Eingreifen. Bilder (`view_frames`) und Exporte zeichnet ohne
+eigenes Fenster ein unsichtbares Zeichenfenster des Kerns (`get_project` meldet dann `oberflaeche`
+= `fenster`). Die Seite darf also im Hintergrund liegen oder ganz geschlossen sein; auch ohne sie
+funktionieren Schneiden, `view_frames` und Export. Das Zeichenfenster öffnet sich beim ersten Bedarf
+(einige Sekunden) und schließt sich nach 10 Minuten ohne Bedarf.
 
 ## 5. Arbeiten
 
@@ -78,7 +77,7 @@ bricht nach einigen Minuten ab (VVPS meldet das als Fehler, es bleibt nichts hä
 
 ## 6. Export
 
-`export` starten (Sichtbarkeit der Seite beachten), mit `export_status` beobachten. Bild und Ton
+`export` starten, mit `export_status` beobachten. Bild und Ton
 werden in zwei Schritten gebaut; bleibt ein Schritt hängen, versucht VVPS ihn einmal erneut und
 meldet sonst einen Fehler. Der Mensch kann die Datei im Export-Hinweis der Seite im Explorer zeigen.
 

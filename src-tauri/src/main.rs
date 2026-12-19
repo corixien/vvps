@@ -230,6 +230,12 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("VVPS konnte nicht gestartet werden")
         .run(|app, event| {
+            // Without a window of its own the editor goes on when the drawing window is closed.
+            if let RunEvent::ExitRequested { api, code, .. } = &event {
+                if code.is_none() && editor::editor(app).headless {
+                    api.prevent_exit();
+                }
+            }
             if let RunEvent::Exit = event {
                 // Ends the Claude process together with the window.
                 *editor::lock(&editor::editor(app).terminal) = None;

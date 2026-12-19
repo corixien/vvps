@@ -42,8 +42,8 @@ powershell -File scripts\install.ps1  # installiert es, den Dateityp .vvps und d
 ```
 
 Danach genügt im Chat „schneide mit VVPS …“: der Skill startet den Kern, verbindet die Werkzeuge
-(einmalig, mit Rückfrage) und öffnet die Seite. Die Seite muss beim Exportieren sichtbar bleiben, sie
-zeichnet das Bild. Ein Projekt gehört immer nur einem Editor (zweites Öffnen wird abgelehnt).
+(einmalig, mit Rückfrage) und öffnet die Seite. Bild und Export
+zeichnet ein unsichtbares Fenster des Kerns, der Tab darf im Hintergrund liegen. Ein Projekt gehört immer nur einem Editor (zweites Öffnen wird abgelehnt).
 
 ## Was geht
 

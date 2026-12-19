@@ -87,6 +87,10 @@ pub struct Editor {
     export_activity: Mutex<std::time::Instant>,
     /// Port and token of the address for pages in browsers.
     pub web: std::sync::OnceLock<(u16, String)>,
+    /// The last time the hidden drawing window was needed.
+    pub render_used: Mutex<std::time::Instant>,
+    /// Only one drawing window is made at a time.
+    pub render_start: Mutex<()>,
 }
 
 /// A panic in one request must not take the whole editor down.
@@ -122,6 +126,8 @@ impl Editor {
             export_renderer: Mutex::default(),
             export_activity: Mutex::new(std::time::Instant::now()),
             web: std::sync::OnceLock::new(),
+            render_used: Mutex::new(std::time::Instant::now()),
+            render_start: Mutex::default(),
         }
     }
 }

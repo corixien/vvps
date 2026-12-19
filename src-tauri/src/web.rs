@@ -180,6 +180,15 @@ pub fn emit<S: Serialize + Clone>(app: &AppHandle, name: &str, payload: S) {
 /// Asks for something only a page can do (drawing). Goes to the editor window if there is one,
 /// else to one page in a browser. Returns who got it, "window" or the page's id.
 pub fn request(app: &AppHandle, name: &str, payload: Value) -> Result<String, String> {
+    // Without a window of its own the core draws in one nobody sees, so that the page in the
+    // browser may lie in the background (the browser slows pages down that are not shown).
+    let mut problem = None;
+    if editor(app).headless {
+        match render_window(app) {
+            Ok(()) => *lock(&editor(app).render_used) = Instant::now(),
+            Err(error) => problem = Some(error),
+        }
+    }
     if window_present(app) {
         app.emit(name, payload).map_err(|e| e.to_string())?;
         return Ok("window".into());
@@ -189,8 +198,59 @@ pub fn request(app: &AppHandle, name: &str, payload: Value) -> Result<String, St
             editor(app).hub.push(name, payload, Some(page.clone()));
             Ok(page)
         }
-        None => Err("Es ist keine Oberfläche offen, die das Bild zeichnen könnte. Das Editorfenster oder die Seite im Browser muss geöffnet sein (Adresse: Werkzeug ui_url).".into()),
+        None => Err(format!(
+            "Es ist keine Oberfläche offen, die das Bild zeichnen könnte.{} Das Editorfenster oder die Seite im Browser muss geöffnet sein (Adresse: Werkzeug ui_url).",
+            problem.map_or(String::new(), |p| format!(" Das unsichtbare Zeichenfenster ging nicht auf: {p}."))
+        )),
     }
+}
+
+/// The window that is open but out of sight: far outside the screen, not in the task bar, and told
+/// not to slow itself down. It is the normal editor page, without the terminal.
+fn render_window(app: &AppHandle) -> Result<(), String> {
+    let editor = editor(app);
+    let _one_at_a_time = lock(&editor.render_start);
+    if app.get_webview_window("render").is_none() {
+        editor.window_ready.store(false, std::sync::atomic::Ordering::SeqCst);
+        let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("render");
+        tauri::WebviewWindowBuilder::new(app, "render", tauri::WebviewUrl::default())
+            .title("VVPS (Zeichenfenster)")
+            .inner_size(1280.0, 720.0)
+            .position(-32000.0, -32000.0)
+            .decorations(false)
+            .resizable(false)
+            .skip_taskbar(true)
+            .focused(false)
+            .data_directory(data)
+            .additional_browser_args(&format!(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling {}",
+                std::env::var("VVPS_RENDER_ARGS").unwrap_or_default()
+            ))
+            .build()
+            .map_err(|e| e.to_string())?;
+        watch_render_window(app.clone());
+    }
+    let started = Instant::now();
+    while !editor.window_ready.load(std::sync::atomic::Ordering::SeqCst) {
+        if started.elapsed() > Duration::from_secs(40) {
+            return Err("die Seite hat sich nicht gemeldet".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+/// Closes the drawing window when it was not needed for a while; it takes memory.
+fn watch_render_window(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(20));
+        let Some(window) = app.get_webview_window("render") else { return };
+        let busy = ed::export_status(&app).state == "rendering";
+        if !busy && lock(&editor(&app).render_used).elapsed() > Duration::from_secs(600) {
+            let _ = window.destroy();
+            return;
+        }
+    });
 }
 
 /// Is the one who got the request still there?

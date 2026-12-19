@@ -13,6 +13,11 @@ import { open as tauriOpen } from "@tauri-apps/plugin-dialog";
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 /** The editor is a page in a browser: no terminal, files are chosen by the core. */
 export const inBrowser = typeof window !== "undefined" && !inTauri;
+/** The window the core opens for itself, out of sight, to draw pictures and exports. */
+export const renderWindow =
+  inTauri && (window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__?.metadata?.currentWindow?.label === "render";
+/** Claude works in the chat (or nowhere): the terminal is not shown. */
+export const noTerminal = inBrowser || renderWindow;
 
 // ---------------------------------------------------------------- the connection of a page
 

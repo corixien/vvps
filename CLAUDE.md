@@ -42,7 +42,10 @@ Mediabunny/WebCodecs, FFmpeg, xterm.js + portable-pty, eigener MCP-Server über 
 - Beide benutzen dieselben Befehle, Projektdateien und MCP-Werkzeuge. Die laufende Instanz schreibt `%USERPROFILE%\.vvps\server.json`
   (Port, fester Schlüssel aus `web.json`, URL); nur wer den üblichen Port 47800 bekommt, schreibt sie. Tests: `VVPS_WEB_PORT=0`.
 - Jedes `app.emit` geht über `web::emit` (Fenster und Seiten), jede Bitte ans Fenster, etwas zu zeichnen (`view_frames`,
-  Export), über `web::request`: sie geht an das Tauri-Fenster, sonst an genau eine sichtbare Seite. Keiner da = sofort Fehler.
+  Export), über `web::request`: sie geht an das Tauri-Fenster. Headless öffnet der Kern dafür selbst ein unsichtbares
+  Zeichenfenster (Label `render`, außerhalb des Bildschirms, eigener WebView2-Ordner, ohne Drosselung, ohne Terminal;
+  steht in `capabilities/default.json`), das nach 10 Minuten ohne Bedarf schließt. Browser-Seiten zeichnen nur, wenn
+  sich das Zeichenfenster nicht öffnen lässt. Keiner da = sofort Fehler.
 - Neue Tauri-Befehle gehören auch in `web::call` (die Liste in `main.rs` und dort gleich halten); in der Oberfläche nie direkt
   `@tauri-apps/*` importieren, nur `src/platform.ts`.
 - Ein Projekt gehört einem Editor: `Store::open_claimed` hält es exklusiv (Sperrdatei in `%USERPROFILE%\.vvps\locks`).

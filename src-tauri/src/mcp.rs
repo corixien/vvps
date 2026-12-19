@@ -105,7 +105,7 @@ pub fn tools() -> Value {
         tool("open_project", "Ein Projekt öffnen: Name aus list_projects, Ordner oder .vvps-Datei. Das Fenster wechselt mit. Nicht möglich während eines Exports oder einer Spracherkennung.",
             json!({"project":text}), &["project"]),
         tool("new_project", "Neues leeres Projekt anlegen und öffnen (Ordner unter Videos\\VVPS).", json!({"name":text}), &[]),
-        tool("ui_url", "Adresse der Editor-Oberfläche für den Browser. Die Seite ist das Editorfenster, sie muss offen und sichtbar sein, damit view_frames und Exporte Bilder bekommen (get_project meldet unter oberflaeche, ob eine offen ist).", json!({}), &[]),
+        tool("ui_url", "Adresse der Editor-Oberfläche für den Browser. Die Seite zum Zuschauen und Eingreifen; view_frames und Exporte laufen auch ohne sie (der Kern zeichnet dann in einem unsichtbaren Fenster).", json!({}), &[]),
     ])
 }
 
