@@ -88,6 +88,7 @@ export function App() {
   const [transitionSound, setTransitionSound] = useStored(SOUND_KEY, true);
   const [dialog, setDialog] = useState<"export" | "shortcuts" | "design" | null>(null);
   const [start, setStart] = useState(false);
+  const [ended, setEnded] = useState(false);
   const [importing, setImporting] = useState<string[] | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -1013,6 +1014,28 @@ export function App() {
   const panel = showPanel && primary;
   const showCurves = !!primary && curves.length > 0;
 
+  /** Ends VVPS from a page in the browser: the core runs on without a window until someone stops it. */
+  const quit = async () => {
+    const info = await invoke<{ headless?: boolean }>("ping").catch(() => ({ headless: true }));
+    const yes = await confirm("VVPS beenden?", {
+      text: info.headless
+        ? "Alles ist gespeichert. Claude kann danach nicht mehr schneiden, bis VVPS neu startet."
+        : "Alles ist gespeichert. Damit schließt sich auch das VVPS-Fenster.",
+      ok: "Beenden",
+      danger: true,
+    });
+    if (!yes) return;
+    await invoke("quit").catch(() => {});
+    setEnded(true);
+  };
+
+  if (ended)
+    return (
+      <p style={{ margin: "3rem auto", maxWidth: 520, font: "16px system-ui", lineHeight: 1.5 }}>
+        VVPS ist beendet. Diesen Tab kannst du schließen. Zum Weitermachen in Claude einfach wieder <b>/vvps</b>.
+      </p>
+    );
+
   return (
     <div className={showClaude ? "app with-claude" : "app"} style={{ "--claude": claudeWide ? "50vw" : `${claudeWidth}px` } as React.CSSProperties}>
       <header>
@@ -1044,6 +1067,7 @@ export function App() {
               format(3840, 2160, "4K"),
               { heading: "Bilder pro Sekunde" },
               ...[24, 25, 30, 60].map((v) => ({ label: String(v), checked: project.fps === v, run: () => void run({ cmd: "set_project", fps: v }) })),
+              ...(inBrowser ? (["line", { label: "VVPS beenden …", run: () => void quit() }] as Item[]) : []),
             ]}
           />
           <Menu

@@ -202,7 +202,11 @@ Explorer zeigen.
 
 ## 7. Beenden
 
-Nur wenn der Mensch es will und VVPS ohne Fenster läuft (`headless` in der Antwort von `ping`):
+VVPS ohne Fenster läuft weiter, bis es jemand beendet: kein Timeout, auch nicht beim Schließen des Tabs
+(du schneidest über MCP auch ohne offene Seite). Das kostet kaum etwas. Beende es nur, wenn der Mensch es
+sagt ("fertig", "beende VVPS", "mach zu") und VVPS ohne Fenster läuft (`headless` in der Antwort von `ping`).
+Vorher fertige Exporte abwarten. Der Mensch kann es auch selbst beenden: Seite, Menü Datei → „VVPS beenden …“.
+Für ein Update beendet `scripts\install.ps1` ein VVPS ohne Fenster selbst.
 
 ```powershell
 Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$($s.port)/api/quit" -Headers @{ 'x-vvps-token' = $s.token } -Body '{}' -ContentType 'application/json'

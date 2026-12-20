@@ -160,7 +160,8 @@ fn main() {
             let (web_token, web_port) = web_settings()?;
             let served = web::serve(handle.clone(), web_token.clone(), web_port, handler)?;
             let _ = editor::editor(&handle).web.set((served, web_token.clone()));
-            if served == web_port && web_port != 0 {
+            // A port forced with VVPS_WEB_PORT is a test instance: it must not take the place of the real one.
+            if served == web_port && web_port != 0 && std::env::var_os("VVPS_WEB_PORT").is_none() {
                 announce(served, &web_token, without_window);
             }
             editor::watch_export(handle.clone());

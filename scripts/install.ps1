@@ -1,4 +1,4 @@
-# Installiert VVPS für den aktuellen Benutzer: Programm nach %LOCALAPPDATA%\Programs\VVPS,
+﻿# Installiert VVPS für den aktuellen Benutzer: Programm nach %LOCALAPPDATA%\Programs\VVPS,
 # Startmenü-Eintrag, Dateityp .vvps und der Skill "vvps" für Claude (Browser-Betrieb).
 # Aufruf aus dem Repo:  powershell -File scripts\install.ps1 [-Exe <Pfad zur vvps.exe>] [-Start]
 param(
@@ -15,8 +15,28 @@ if (-not (Test-Path $Exe)) { throw "Keine vvps.exe unter $Exe. Erst bauen: npx t
 
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\VVPS'
 New-Item -ItemType Directory -Force $dir | Out-Null
+# Ein VVPS ohne Fenster (Betrieb im Chat) wird beendet, damit sich die Datei ersetzen lässt; alles ist
+# gespeichert. Ein VVPS-Fenster bleibt offen, dann bricht die Installation ab.
+$installed = Join-Path $dir 'vvps.exe'
+$web = Join-Path $env:USERPROFILE '.vvps\web.json'
+if ((Test-Path $web) -and (Get-Process vvps -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })) {
+  try {
+    $w = Get-Content $web -Raw | ConvertFrom-Json
+    $port = 47800
+    if ($w.port) { $port = $w.port }
+    $api = "http://127.0.0.1:$port/api"
+    $head = @{ 'x-vvps-token' = $w.token }
+    $info = Invoke-RestMethod -Method Post -Uri "$api/ping" -Headers $head -Body '{}' -ContentType 'application/json' -TimeoutSec 5
+    $running = Get-Process -Id $info.pid -ErrorAction SilentlyContinue
+    if ($info.headless -and $running -and $running.Path -eq $installed) {
+      Invoke-RestMethod -Method Post -Uri "$api/quit" -Headers $head -Body '{}' -ContentType 'application/json' -TimeoutSec 5 | Out-Null
+      $running.WaitForExit(15000) | Out-Null
+      "VVPS ohne Fenster beendet (PID $($info.pid))."
+    }
+  } catch { }
+}
 # Läuft VVPS gerade, lässt sich die Datei nicht ersetzen.
-try { Copy-Item $Exe (Join-Path $dir 'vvps.exe') -Force } catch { throw 'VVPS läuft noch. Bitte zuerst beenden und noch einmal aufrufen.' }
+try { Copy-Item $Exe (Join-Path $dir 'vvps.exe') -Force } catch { throw 'Ein VVPS-Fenster ist noch offen. Bitte zuerst schließen und noch einmal aufrufen.' }
 Copy-Item (Join-Path $repo 'src-tauri\icons\icon.ico') (Join-Path $dir 'icon.ico') -Force
 $exe = Join-Path $dir 'vvps.exe'
 
