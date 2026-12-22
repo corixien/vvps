@@ -79,11 +79,16 @@ fn alive(core: &Core) -> bool {
 }
 
 /// Starts the editor without a window, detached so that it outlives this session (it is ended on request).
-fn spawn_core() -> Result<(), String> {
+/// With a project it opens that one, otherwise it starts empty.
+fn spawn_core(project: Option<&str>) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let make = |flags: u32| {
         let mut command = std::process::Command::new(&exe);
-        command.arg("--headless").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        command.arg("--headless");
+        if let Some(project) = project {
+            command.arg(project);
+        }
+        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -102,21 +107,50 @@ fn spawn_core() -> Result<(), String> {
 
 static START: Mutex<()> = Mutex::new(());
 
-/// The editor that runs, or a freshly started one.
-fn find_or_start() -> Result<Core, String> {
-    let _only_one = START.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(core) = announced().filter(alive) {
-        return Ok(core);
-    }
-    spawn_core()?;
-    let until = Instant::now() + Duration::from_secs(40);
+/// The project this session works on (not the empty one). If the editor is ended in between (update,
+/// "VVPS beenden", crash), the next call opens it again instead of a project the chat knows nothing about.
+static WORKING_ON: Mutex<Option<String>> = Mutex::new(None);
+
+fn wait_for_core(seconds: u64) -> Option<Core> {
+    let until = Instant::now() + Duration::from_secs(seconds);
     while Instant::now() < until {
         std::thread::sleep(Duration::from_millis(300));
         if let Some(core) = announced().filter(alive) {
-            return Ok(core);
+            return Some(core);
+        }
+    }
+    None
+}
+
+/// The editor that runs, or a freshly started one; says which project it opened again, if any.
+fn find_or_start() -> Result<(Core, Option<String>), String> {
+    let _only_one = START.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(core) = announced().filter(alive) {
+        return Ok((core, None));
+    }
+    let project = WORKING_ON.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|p| std::path::Path::new(p).is_dir());
+    spawn_core(project.as_deref())?;
+    if let Some(core) = wait_for_core(if project.is_some() { 15 } else { 40 }) {
+        return Ok((core, project));
+    }
+    // The project would not open (held by another editor?): start empty rather than not at all.
+    if project.is_some() {
+        spawn_core(None)?;
+        if let Some(core) = wait_for_core(30) {
+            return Ok((core, None));
         }
     }
     Err("VVPS wurde gestartet, antwortet aber nicht. Ist es installiert (scripts\\install.ps1)?".into())
+}
+
+/// After a call that can change the open project: asks the editor which one is open and keeps it.
+fn note_project(core: &Core) {
+    let Ok((200, bytes)) = post(core, "/api/ping", "{}", Duration::from_secs(5)) else { return };
+    let Ok(info) = serde_json::from_slice::<Value>(&bytes) else { return };
+    let value = info.get("value").unwrap_or(&info);
+    let Some(dir) = value["project"].as_str() else { return };
+    let blank = dir.replace('/', "\\").contains("\\.vvps\\leer\\");
+    *WORKING_ON.lock().unwrap_or_else(|e| e.into_inner()) = if blank { None } else { Some(dir.to_string()) };
 }
 
 fn text_result(id: &Value, text: &str, failed: bool) -> Value {
@@ -129,12 +163,21 @@ fn call_core(message: &Value) -> Value {
     let body = message.to_string();
     let mut last = String::new();
     for _ in 0..2 {
-        let core = match find_or_start() {
-            Ok(core) => core,
+        let (core, reopened) = match find_or_start() {
+            Ok(started) => started,
             Err(error) => return text_result(id, &error, true),
         };
         match post(&core, "/mcp", &body, Duration::from_secs(1800)) {
-            Ok((200, bytes)) => return serde_json::from_slice(&bytes).unwrap_or_else(|_| text_result(id, "unlesbare Antwort von VVPS", true)),
+            Ok((200, bytes)) => {
+                let mut answer: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| text_result(id, "unlesbare Antwort von VVPS", true));
+                if matches!(message["params"]["name"].as_str(), Some("new_project" | "open_project" | "rename_project" | "blank_project")) {
+                    note_project(&core);
+                }
+                if let (Some(project), Some(content)) = (reopened, answer["result"]["content"].as_array_mut()) {
+                    content.push(json!({"type":"text","text":format!("Hinweis: VVPS war beendet worden und ist neu gestartet. Das Projekt {project} ist wieder offen; der Rückgängig-Verlauf davor ist weg.")}));
+                }
+                return answer;
+            }
             Ok((code, bytes)) => return text_result(id, &format!("VVPS antwortet mit {code}: {}", String::from_utf8_lossy(&bytes)), true),
             Err(fail) if fail.connect => last = fail.message, // the editor ended in between: start it again
             Err(fail) => return text_result(id, &format!("Verbindung zu VVPS abgebrochen: {}", fail.message), true),

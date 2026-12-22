@@ -60,7 +60,13 @@ fn start_project(app: &AppHandle) -> Result<(store::Store, bool), String> {
             Ok(store) => return Ok((store, false)),
             // Another editor has it: a second one on the same project would overwrite its work.
             Err(error) if error.contains("schon in einem anderen") => return Err(error),
-            Err(error) => eprintln!("{}: {error}", path.display()),
+            Err(error) => {
+                eprintln!("{}: {error}", path.display());
+                // Without a window nobody is there to see a surprise project: start empty, the chat opens what it needs.
+                if headless() {
+                    return Ok((editor::fresh_blank()?, false));
+                }
+            }
         }
     }
     Ok((store::Store::open_claimed(&editor::projects_root(app)?.join("Mein erstes Projekt"))?, first))
