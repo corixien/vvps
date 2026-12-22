@@ -53,7 +53,7 @@ pub fn tools() -> Value {
              UNTERTITEL: {cmd:\x27set_caption\x27, id, text?, start?, end? (Verschiebung in s)}  {cmd:\x27add_caption\x27, at, end, text}  {cmd:\x27remove_caption\x27, id}  {cmd:\x27set_beats\x27, media, bpm?, first?, remove?} (Beat-Raster; first = Sekunde eines Schlags in der Quelle)  {cmd:\x27replace_captions\x27, find, replace} (Name oder Fachwort in allen Untertiteln, Groß/Klein egal)  {cmd:\x27clear_captions\x27, media?}  {cmd:\x27set_caption_style\x27, look? (ruhig|box|wort), size?, y? (0 oben..1 unten), accent?, visible?}\n\
              {cmd:\x27set_project\x27, name?, width?, height?, fps?} – z. B. 1080×1920 für Hochkant.",
             json!({"commands":{"type":"array","items":{"type":"object"},"minItems":1}}), &["commands"]),
-        tool("import_media", "Dateien ins Projekt holen (absolute Pfade). copy:true kopiert sie in den Projektordner.",
+        tool("import_media", "Dateien ins Projekt holen (absolute Pfade). copy:true kopiert sie in den Projektordner; war eine Datei schon als Verweis importiert (z. B. durch new_project), wird sie so nachträglich kopiert und das Projekt zeigt danach auf die Kopie.",
             json!({"paths":{"type":"array","items":{"type":"string"}},"copy":{"type":"boolean"}}), &["paths"]),
         tool("view_media", "Standbilder aus einer Quelldatei, um das Material zu sehen.",
             json!({"media":text,"times":times}), &["media","times"]),

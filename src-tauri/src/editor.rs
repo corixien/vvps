@@ -489,9 +489,48 @@ pub fn import(app: &AppHandle, paths: &[String], mode: media::ImportMode) -> Res
     let mut said = Vec::new();
     let mut added = 0;
     for path in paths {
-        if let Some(known) = lock(&editor.store).project.media.iter().find(|m| &m.path == path) {
-            said.push(format!("{}: schon im Projekt als {}", known.name, known.id));
+        let known = lock(&editor.store).project.media.iter().find(|m| &m.path == path).cloned();
+        // The same file as a copy that is already in the project folder (asking twice must not copy twice).
+        let copied = (known.is_none() && mode != media::ImportMode::Keep)
+            .then(|| {
+                let name = Path::new(path).file_name()?;
+                let size = std::fs::metadata(path).ok()?.len();
+                lock(&editor.store)
+                    .project
+                    .media
+                    .iter()
+                    .find(|m| {
+                        let at = dir.join(&m.path);
+                        at.starts_with(&dir) && at.file_name() == Some(name) && std::fs::metadata(&at).is_ok_and(|x| x.len() == size)
+                    })
+                    .cloned()
+            })
+            .flatten();
+        if let Some(copy) = copied {
+            said.push(format!("{}: schon im Projekt als {}", copy.name, copy.id));
             added += 1;
+            continue;
+        }
+        if let Some(known) = known {
+            added += 1;
+            // Looked at first as a reference, copied or moved once the person has decided: the project then points at the copy.
+            if mode != media::ImportMode::Keep {
+                match media::bring_in(Path::new(path), &dir, mode) {
+                    Ok(target) if target != Path::new(path) => {
+                        match relink(app, &known.id, &target.display().to_string()) {
+                            Ok(()) => said.push(format!("{}: {} liegt jetzt im Projektordner", known.name, known.id)),
+                            Err(error) => said.push(format!("{}: {error}", known.name)),
+                        }
+                        continue;
+                    }
+                    Err(error) => {
+                        said.push(format!("{}: {error}", known.name));
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            said.push(format!("{}: schon im Projekt als {}", known.name, known.id));
             continue;
         }
         // Looked at first, so an unreadable file is never copied or moved.

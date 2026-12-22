@@ -69,7 +69,9 @@ benutze es.
 - **Name:** schlag einen vor.
 - **Stil:** Stimmung, Vorbild, Video-Design (passendes vorschlagen, Skill `video-design`), Musikrichtung.
 - **Vorgaben:** Termin, Pflichtinhalte, Logo, Bewertungsbogen.
-- **Material:** in den Projektordner kopieren oder liegen lassen (wenn es außerhalb liegt).
+- **Material:** in den Projektordner kopieren oder liegen lassen (wenn es außerhalb liegt). Wählt der Mensch
+  Kopieren, `import_media` mit denselben Pfaden und `copy: true` (auch für schon importierte Dateien: das Projekt
+  zeigt danach auf die Kopie), nicht von Hand kopieren.
 
 Spiegle das Ergebnis in drei bis fünf Sätzen („So verstehe ich es: …“) und warte auf das OK. Dann:
 
