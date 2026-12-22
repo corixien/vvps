@@ -4,6 +4,7 @@ mod anim;
 mod api;
 mod audio;
 mod beats;
+mod bridge;
 mod captions;
 mod commands;
 mod describe;
@@ -140,6 +141,11 @@ fn token() -> Result<String, String> {
 }
 
 fn main() {
+    // As the MCP server that Claude starts itself: no window, no editor of its own (see bridge.rs).
+    if std::env::args_os().any(|a| a == "--mcp") {
+        bridge::run();
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())

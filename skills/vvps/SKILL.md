@@ -16,12 +16,13 @@ Menschen, bevor es weitergeht. Sag am Anfang jeder Phase in einem Satz, was jetz
 
 Gleichzeitig:
 
-- Still im Hintergrund VVPS finden oder starten und die Seite öffnen (Technik 1 bis 4). Der Mensch
-  muss davon nichts wissen; fragen musst du nur einmal, beim ersten Verbinden der Werkzeuge.
-- Lief VVPS schon, **vor dem Öffnen der Seite** `blank_project` aufrufen: dann zeigt der Editor ein
-  leeres, namenloses Projekt statt des zuletzt benutzten Videos. Nur weglassen, wenn der Mensch schon
-  gesagt hat, dass er an einem bestimmten Projekt weiterarbeiten will. Frisch gestartet ist es von
-  selbst leer.
+- Still im Hintergrund `blank_project` aufrufen, dann die Seite öffnen (`ui_url` liefert die Adresse, Technik 4).
+  Sind die Werkzeuge `mcp__vvps__*` da (so ist VVPS eingetragen, Technik 3), startet der erste Aufruf VVPS
+  ohne Fenster von selbst. `blank_project` zeigt ein leeres, namenloses Projekt statt des zuletzt benutzten
+  Videos; weglassen nur, wenn der Mensch schon gesagt hat, dass er an einem bestimmten Projekt weiterarbeiten
+  will. Der Mensch muss davon nichts wissen.
+- Fehlen die Werkzeuge, VVPS von Hand finden und starten (Technik 1 und 2), dem Menschen **einmal** anbieten,
+  VVPS fest einzutragen (Technik 3), und bis zur neuen Sitzung ohne die Werkzeuge weiterarbeiten, soweit es geht.
 - Den Menschen begrüßen und um alles auf einmal bitten:
   „Beschreib mir dein Video: worum es geht, wofür es ist und wo dein Material liegt (Ordner oder
   Dateien). Hast du schon ein Drehbuch, Storyboard oder Notizen, gib sie mir mit: als Datei, Foto oder Text.“
@@ -169,15 +170,21 @@ nicht, ist VVPS nicht installiert: dem Menschen sagen, er soll im VVPS-Ordner
 
 ## 3. Werkzeuge verbinden (einmalig)
 
-Sind keine Werkzeuge `vvps` (z. B. `mcp__vvps__get_project`) da, den Kern als MCP-Server eintragen.
-Adresse und Schlüssel bleiben von Start zu Start gleich. Das ändert die Claude-Einstellungen des
-Menschen: **vorher fragen**.
+Sind keine Werkzeuge `vvps` (z. B. `mcp__vvps__get_project`) da, VVPS als MCP-Server eintragen. Das ändert die
+Claude-Einstellungen des Menschen: **vorher fragen**. Eingetragen wird das Programm selbst, nicht eine Adresse:
+Claude startet es mit jeder Sitzung, es kennt die Werkzeuge sofort und startet VVPS erst, wenn ein Werkzeug
+wirklich gebraucht wird. So sind die Werkzeuge in jedem Chat da, auch wenn VVPS vorher nicht lief, und in
+Sitzungen ohne Video kostet es nichts.
 
 ```powershell
-claude mcp add --scope user --transport http vvps <mcp aus server.json> --header "Authorization: Bearer <token aus server.json>"
+claude mcp get vvps                 # gibt es schon einen Eintrag? Steht dort "Type: http", ist es der alte Weg
+claude mcp remove vvps -s user      # nur dann, den alten Eintrag entfernen
+claude mcp add --scope user vvps -- "$env:LOCALAPPDATA\Programs\VVPS\vvps.exe" --mcp
 ```
 
-Danach muss die Sitzung die Werkzeuge neu laden (`/mcp` → vvps verbinden, sonst neue Sitzung).
+Danach muss die Sitzung die Werkzeuge neu laden: neue Sitzung (oder `/mcp`). Das ist nur beim ersten Mal nötig.
+Der alte Eintrag mit `--transport http` und Schlüssel funktioniert nur, solange VVPS beim Sitzungsstart schon
+läuft; deshalb nicht mehr benutzen.
 
 ## 4. Seite im Browser-Bereich öffnen
 
